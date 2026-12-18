@@ -103,6 +103,29 @@ const galleryFolders = [
   { id: 'other', label: 'Other files', description: 'Documents and other formats' }
 ]
 
+function getDriveSessionStorageKey(userId) {
+  return `homeocliniq:google-drive:${userId}`
+}
+
+function saveDriveSession(userId, session) {
+  try {
+    window.sessionStorage.setItem(getDriveSessionStorageKey(userId), JSON.stringify(session))
+    return null
+  } catch (error) {
+    return error
+  }
+}
+
+function clearDriveSession(userId) {
+  if (!userId) return null
+  try {
+    window.sessionStorage.removeItem(getDriveSessionStorageKey(userId))
+    return null
+  } catch (error) {
+    return error
+  }
+}
+
 const icons = {
   home: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   chat: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></>,
@@ -309,10 +332,79 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     const timeout = window.setTimeout(() => {
       setDriveAuth(null)
       setDriveFolderId('')
-      setNotice('Google Drive access expired. Reconnect your account to view or upload files.')
+      const storageError = clearDriveSession(authUser?.id)
+      setNotice(storageError
+        ? `Google Drive access expired, but its saved session could not be cleared: ${storageError.message}`
+        : 'Google Drive access expired. Reconnect your account to view or upload files.')
     }, Math.max(0, driveAuth.expiresAt - Date.now()))
     return () => window.clearTimeout(timeout)
-  }, [driveAuth])
+  }, [driveAuth, authUser?.id])
+
+  useEffect(() => {
+    if (previewMode || !isGoogleDriveConfigured || !authUser?.id) return
+
+    const userId = authUser.id
+    let storedSession
+    try {
+      storedSession = window.sessionStorage.getItem(getDriveSessionStorageKey(userId))
+      if (!storedSession) return
+    } catch (error) {
+      setNotice(`Could not read the saved Google Drive session: ${error.message}`)
+      return
+    }
+
+    let savedSession
+    try {
+      savedSession = JSON.parse(storedSession)
+    } catch (error) {
+      const storageError = clearDriveSession(userId)
+      setNotice(storageError
+        ? `The saved Google Drive session is invalid: ${error.message} It could not be cleared: ${storageError.message}`
+        : 'The saved Google Drive session is invalid. Reconnect your account to continue.')
+      return
+    }
+
+    const isValidSession = typeof savedSession?.accessToken === 'string'
+      && savedSession.accessToken.length > 0
+      && typeof savedSession.folderId === 'string'
+      && savedSession.folderId.length > 0
+      && Number.isFinite(savedSession.expiresAt)
+      && savedSession.expiresAt > Date.now()
+    if (!isValidSession) {
+      const storageError = clearDriveSession(userId)
+      const reason = Number.isFinite(savedSession?.expiresAt) && savedSession.expiresAt <= Date.now()
+        ? 'Google Drive access expired. Reconnect your account to view or upload files.'
+        : 'The saved Google Drive session is invalid. Reconnect your account to continue.'
+      setNotice(storageError ? `${reason} The expired session could not be cleared: ${storageError.message}` : reason)
+      return
+    }
+
+    let active = true
+    setDriveAuth({ accessToken: savedSession.accessToken, expiresAt: savedSession.expiresAt })
+    setDriveFolderId(savedSession.folderId)
+    void listGoogleDriveFiles(savedSession.accessToken, savedSession.folderId)
+      .then(driveFiles => {
+        if (!active) return
+        setUploads(current => [
+          ...driveFiles.map(mapGoogleDriveFile),
+          ...current.filter(item => item.storageProvider !== 'google_drive')
+        ])
+        setNotice('Google Drive connection restored.')
+      })
+      .catch(error => {
+        if (!active) return
+        setDriveAuth(null)
+        setDriveFolderId('')
+        const storageError = clearDriveSession(userId)
+        setNotice(storageError
+          ? `Could not restore Google Drive: ${error.message} The saved session could not be cleared: ${storageError.message}`
+          : `Could not restore Google Drive: ${error.message} Reconnect your account to continue.`)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [authUser?.id, previewMode])
 
   useEffect(() => () => {
     if (drivePreviewObjectUrlRef.current) URL.revokeObjectURL(drivePreviewObjectUrlRef.current)
@@ -701,6 +793,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       if (driveAuth) {
         setDriveAuth(null)
         setDriveFolderId('')
+        const storageError = clearDriveSession(authUser?.id)
+        if (storageError) setNotice(`Could not clear the expired Google Drive session: ${storageError.message}`)
       }
       return ''
     }
@@ -728,13 +822,16 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       const expiresAt = Date.now() + expiresIn * 1000
       const folderId = await getOrCreateGoogleDriveFolder(accessToken)
       const driveFiles = await listGoogleDriveFiles(accessToken, folderId)
+      const storageError = saveDriveSession(authUser?.id, { accessToken, expiresAt, folderId })
       setDriveAuth({ accessToken, expiresAt })
       setDriveFolderId(folderId)
       setUploads(current => [
         ...driveFiles.map(mapGoogleDriveFile),
         ...current.filter(item => item.storageProvider !== 'google_drive')
       ])
-      setNotice('Google Drive connected. New gallery uploads will be saved to your Drive.')
+      setNotice(storageError
+        ? `Google Drive connected, but this browser could not save the session for page refresh: ${storageError.message}`
+        : 'Google Drive connected. Your connection will be restored after a page refresh.')
     } catch (error) {
       setDriveAuth(null)
       setDriveFolderId('')
@@ -745,6 +842,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   }
 
   const disconnectGoogleDrive = () => {
+    const storageError = clearDriveSession(authUser?.id)
+    if (storageError) {
+      setNotice(`Could not clear the saved Google Drive session: ${storageError.message}`)
+      return
+    }
     setDriveAuth(null)
     setDriveFolderId('')
     setNotice('Google Drive disconnected for this session. Your files remain in your Google Drive.')
@@ -883,6 +985,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     event.preventDefault()
     if (previewMode) {
       window.location.href = '/'
+      return
+    }
+    const driveSessionError = clearDriveSession(authUser?.id)
+    if (driveSessionError) {
+      setNotice(`Could not clear the saved Google Drive session before signing out: ${driveSessionError.message}`)
       return
     }
     const { error } = await supabase.auth.signOut()
@@ -1088,7 +1195,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               <span>{previewMode
                 ? 'Connect a patient account to manage its Google Drive files.'
                 : driveAuth
-                ? 'Connected for this browser session. Reconnect after reloading the page.'
+                  ? 'Connected in this browser session. Refreshing the page will not disconnect Drive.'
                 : isGoogleDriveConfigured
                   ? 'Connect your Google account to upload and view Drive files.'
                   : 'Google Drive setup is incomplete. Add VITE_GOOGLE_CLIENT_ID to .env.local and restart the frontend.'}</span>

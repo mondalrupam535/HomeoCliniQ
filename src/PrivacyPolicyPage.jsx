@@ -42,8 +42,9 @@ export default function PrivacyPolicyPage() {
           If you choose to connect Google Drive, HomeoCliniQ requests the Google Drive
           <code>drive.file</code> permission. It uses this access for the app’s Drive gallery,
           including creating its folder and listing, uploading, viewing, or deleting files there.
-          Drive files are not sent to the clinical API. The access token is held in the active
-          browser session and is not saved by the app for later sessions.
+          Drive files are not sent to the clinical API. To keep the connection across page
+          refreshes, the access token is temporarily stored in this browser tab's session storage
+          until it expires or you disconnect or sign out. It is not stored on HomeoCliniQ servers.
         </p>
 
         <h2>How information is used and shared</h2>
