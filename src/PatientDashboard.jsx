@@ -1,0 +1,1166 @@
+import { useEffect, useRef, useState } from 'react'
+import logo from '../HomeoCliniQ-logo.png'
+import doctorImage from './dashboard-doctor.jpg'
+import clinicImage from './dashboard-clinic.jpg'
+import './dashboard.css'
+import { LocalePicker, LocalizedTree, localizeValue } from './localization.jsx'
+import { supabase } from './supabase.js'
+import {
+  deleteGoogleDriveFile,
+  downloadGoogleDriveFile,
+  getOrCreateGoogleDriveFolder,
+  isGoogleDriveConfigured,
+  listGoogleDriveFiles,
+  loadGoogleIdentityServices,
+  requestGoogleDriveAccessToken,
+  uploadGoogleDriveFile
+} from './googleDrive.js'
+
+const galleryBucket = 'patient-gallery'
+const allowedFileTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'])
+const maxUploadBytes = 50 * 1024 * 1024
+
+function formatDate(value) {
+  return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function getConversationState(status) {
+  if (status === 'completed') return 'Completed'
+  if (status === 'requires_clinician') return 'Needs clinician'
+  if (status === 'interrupted') return 'Paused'
+  if (status === 'error') return 'Unable to continue'
+  return 'In progress'
+}
+
+function getConversationStatus(status) {
+  if (status === 'completed' || status === 'requires_clinician') return status
+  if (status === 'active' || status === 'interrupted' || status === 'error') return status
+  return 'error'
+}
+
+async function loadGalleryItems(userId) {
+  const { data, error } = await supabase
+    .from('gallery_items')
+    .select('id, file_name, mime_type, size_bytes, storage_path, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+
+  const items = await Promise.all((data || []).map(async item => {
+    const { data: signedFile, error: signedUrlError } = await supabase
+      .storage.from(galleryBucket).createSignedUrl(item.storage_path, 3600)
+    if (signedUrlError) throw signedUrlError
+    const isImage = item.mime_type.startsWith('image/')
+    return {
+      id: item.id,
+      title: item.file_name,
+      detail: `Your upload · ${isImage ? 'Image' : 'PDF'}`,
+      type: isImage ? 'image' : 'document',
+      date: formatDate(item.created_at),
+      src: signedFile.signedUrl,
+      storagePath: item.storage_path,
+      storageProvider: 'supabase'
+    }
+  }))
+  return items
+}
+
+function mapGoogleDriveFile(file) {
+  const isImage = file.mimeType.startsWith('image/')
+  return {
+    id: file.id,
+    title: file.name,
+    detail: `Your Google Drive · ${isImage ? 'Image' : 'PDF'}`,
+    type: isImage ? 'image' : 'document',
+    date: formatDate(file.createdTime || new Date().toISOString()),
+    src: '',
+    storageProvider: 'google_drive',
+    driveFileId: file.id
+  }
+}
+
+const doctors = [
+  { id: 1, name: 'Dr. Arjun Mehta', specialty: 'Family physician', location: 'Kolkata · Online consultations', image: doctorImage, current: true },
+  { id: 2, name: 'Dr. Ananya Bose', specialty: 'Homeopathic physician', location: 'Kolkata · Online & in clinic' },
+  { id: 3, name: 'Dr. Mira Sen', specialty: 'General physician', location: 'Howrah · Clinic visits' }
+]
+
+const icons = {
+  home: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
+  chat: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></>,
+  files: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></>,
+  history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2M4 5v4h4" /></>,
+  doctor: <><path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" /></>,
+  search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4 4" /></>,
+  plus: <><path d="M12 5v14M5 12h14" /></>,
+  clip: <><path d="m8 12.5 6.7-6.7a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5" /></>,
+  send: <><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></>,
+  mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6" /></>,
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
+  calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
+  arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
+  close: <><path d="m18 6-12 12M6 6l12 12" /></>,
+  check: <><path d="m5 12 4 4L19 6" /></>,
+  image: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>
+}
+
+function Icon({ name, size = 18 }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icons[name]}</svg>
+}
+
+async function requestClinicalApi(path, options) {
+  let response
+  try {
+    response = await fetch(path, options)
+  } catch (error) {
+    if (options?.signal?.aborted) throw error
+    throw new Error(`Could not reach the local clinical API at 127.0.0.1:8000. ${error.message}`)
+  }
+
+  const body = await response.text()
+  let result = null
+  if (body) {
+    try {
+      result = JSON.parse(body)
+    } catch (error) {
+      if (error instanceof SyntaxError && !response.ok) {
+        result = null
+      } else {
+        throw new Error('The local clinical API returned invalid JSON.')
+      }
+    }
+  }
+
+  if (!response.ok) {
+    const detail = result && typeof result.detail === 'string' ? result.detail : ''
+    throw new Error(detail || `The local clinical API returned HTTP ${response.status}.`)
+  }
+  if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    throw new Error('The local clinical API returned an invalid response.')
+  }
+  return result
+}
+
+function getInterviewReply(result) {
+  if (result.status === 'active' && typeof result.question?.text === 'string' && result.question.text.trim()) {
+    return {
+      text: result.question.text,
+      questionId: result.question.question_id,
+      suggestions: getQuestionSuggestions(result.question)
+    }
+  }
+  if (result.status === 'requires_clinician' && typeof result.message === 'string' && result.message.trim()) {
+    return { text: result.message, suggestions: [] }
+  }
+  if (result.status === 'completed' && typeof result.summary === 'string' && result.summary.trim()) {
+    return { text: `Interview complete. Case summary (not a diagnosis):\n\n${result.summary}`, summary: result.summary, suggestions: [] }
+  }
+  throw new Error('The local clinical API returned no next question or completion message.')
+}
+
+function getQuestionSuggestions(question) {
+  const questionId = typeof question.question_id === 'string' ? question.question_id : ''
+  const text = typeof question.text === 'string' ? question.text : ''
+  if (/\b(emergency|urgent|immediate danger|safety)\b/i.test(text)) {
+    return ['Yes', 'No', 'Not sure']
+  }
+
+  const explicitChoices = text.match(/(?:such as|for example|including|e\.g\.|:|—)\s*(.+?)(?:[?.]|$)/i)?.[1]
+  if (explicitChoices) {
+    const choices = explicitChoices
+      .split(/,|\bor\b|\band\b/i)
+      .map(choice => choice.trim().replace(/^(?:a|an|the)\s+/i, ''))
+      .filter(choice => choice.length > 1 && choice.length < 36)
+    if (choices.length >= 2 && choices.length <= 6) return uniqueSuggestions(choices)
+  }
+
+  const suggestionsByQuestionId = {
+    intake_gender: ['Woman', 'Man', 'Non-binary', 'Prefer not to say'],
+    timeline_onset_pattern: ['Suddenly', 'Gradually', 'Not sure'],
+    timeline_course: ['Getting better', 'Getting worse', 'Staying about the same'],
+    timeline_frequency: ['All the time', 'It comes and goes'],
+    symptom_spread: ['Yes, it spreads', 'No, it stays here', 'Not sure'],
+    symptom_severity_change: ['Getting worse', 'Getting better', 'About the same', 'Not sure']
+  }
+  if (suggestionsByQuestionId[questionId]) return suggestionsByQuestionId[questionId]
+
+  if (questionId === 'symptom_location') {
+    return /\b(head|headache|migraine|temple)\b/i.test(text)
+      ? ['Temples', 'Forehead', 'Upper head', 'Back of the head', 'Around the eyes', 'Other area']
+      : ['Head', 'Chest', 'Abdomen', 'Back', 'Joints', 'Other area']
+  }
+
+  if (questionId === 'symptom_severity' || /\b(how severe|severity|how intense|how bad|how bothersome)\b/i.test(text)) {
+    return ['Mild', 'Moderate', 'Severe', 'Not sure']
+  }
+  if (/\b^(?:do|does|did|is|are|was|were|have|has|can|could|would)\b/i.test(text)) {
+    return ['Yes', 'No', 'Not sure']
+  }
+  return []
+}
+
+function uniqueSuggestions(choices) {
+  const normalized = choices
+    .map(choice => choice.trim().replace(/^(?:it|the problem|the symptom)\s+/i, ''))
+    .filter(Boolean)
+    .map(choice => choice[0].toUpperCase() + choice.slice(1))
+  return [...new Set(normalized)]
+}
+
+function getProfileAnswer(questionId, profile) {
+  if (!profile) return ''
+  if (questionId === 'intake_full_name') return profile.name || ''
+  if (questionId === 'intake_age') return profile.age ? `${profile.age} years old` : ''
+  if (questionId === 'intake_gender') {
+    const genderLabels = {
+      woman: 'Woman',
+      man: 'Man',
+      nonbinary: 'Non-binary',
+      'self-describe': 'Prefer not to say',
+      'prefer-not-to-say': 'Prefer not to say'
+    }
+    return genderLabels[profile.gender] || 'Prefer not to say'
+  }
+  return ''
+}
+
+export default function PatientDashboard({ locale = 'en', onLocaleChange, previewMode = false }) {
+  const [activeView, setActiveView] = useState('chat')
+  const [messages, setMessages] = useState([])
+  const [draft, setDraft] = useState('')
+  const [sessionId, setSessionId] = useState('')
+  const [sessionStatus, setSessionStatus] = useState('idle')
+  const [isLoading, setIsLoading] = useState(false)
+  const [authUser, setAuthUser] = useState(null)
+  const [isAuthLoading, setIsAuthLoading] = useState(!previewMode)
+  const [patientProfile, setPatientProfile] = useState(previewMode
+    ? { name: 'Demo Patient', age: '', gender: 'prefer-not-to-say' }
+    : null)
+  const [galleryFilter, setGalleryFilter] = useState('All files')
+  const [uploads, setUploads] = useState([])
+  const [selectedDoctor, setSelectedDoctor] = useState(doctors[0])
+  const [search, setSearch] = useState('')
+  const [notice, setNotice] = useState('')
+  const [selectedUpload, setSelectedUpload] = useState(null)
+  const [chatHistory, setChatHistory] = useState([])
+  const [activeHistory, setActiveHistory] = useState(null)
+  const [historyMessages, setHistoryMessages] = useState([])
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false)
+  const [isDeletingUpload, setIsDeletingUpload] = useState(false)
+  const [driveAuth, setDriveAuth] = useState(null)
+  const [driveFolderId, setDriveFolderId] = useState('')
+  const [isGoogleIdentityReady, setIsGoogleIdentityReady] = useState(false)
+  const [isDriveConnecting, setIsDriveConnecting] = useState(false)
+  const messageEndRef = useRef(null)
+  const sessionIdRef = useRef('')
+  const conversationIdRef = useRef('')
+  const authUserRef = useRef(null)
+  const requestInFlightRef = useRef(false)
+  const requestControllerRef = useRef(null)
+  const mountedRef = useRef(false)
+  const fileInputRef = useRef(null)
+  const galleryFileInputRef = useRef(null)
+  const drivePreviewObjectUrlRef = useRef('')
+
+  useEffect(() => {
+    document.body.classList.add('dashboard-body')
+    document.title = `${localizeValue('Patient dashboard', locale)} | HomeoCliniQ`
+    return () => {
+      document.body.classList.remove('dashboard-body')
+    }
+  }, [locale])
+
+  useEffect(() => {
+    if (previewMode || !isGoogleDriveConfigured) return
+    let active = true
+    void loadGoogleIdentityServices()
+      .then(() => {
+        if (active) setIsGoogleIdentityReady(true)
+      })
+      .catch(error => {
+        if (active) setNotice(`Google Drive is unavailable: ${error.message}`)
+      })
+    return () => {
+      active = false
+    }
+  }, [previewMode])
+
+  useEffect(() => {
+    if (!driveAuth) return
+    const timeout = window.setTimeout(() => {
+      setDriveAuth(null)
+      setDriveFolderId('')
+      setNotice('Google Drive access expired. Reconnect your account to view or upload files.')
+    }, Math.max(0, driveAuth.expiresAt - Date.now()))
+    return () => window.clearTimeout(timeout)
+  }, [driveAuth])
+
+  useEffect(() => () => {
+    if (drivePreviewObjectUrlRef.current) URL.revokeObjectURL(drivePreviewObjectUrlRef.current)
+  }, [])
+
+  useEffect(() => {
+    if (previewMode) {
+      setIsAuthLoading(false)
+      return
+    }
+
+    let active = true
+    const loadAccountData = async () => {
+      if (!supabase) {
+        setNotice('Supabase is not configured. Add the project URL and anon/publishable key to .env.local.')
+        setIsAuthLoading(false)
+        return
+      }
+
+      try {
+        const { data: { user }, error } = await supabase.auth.getUser()
+        if (error) throw error
+        if (!user) {
+          window.location.href = '/login?role=patient'
+          return
+        }
+        if (!active) return
+
+        setAuthUser(user)
+        authUserRef.current = user
+        const [profileResult, conversationsResult] = await Promise.all([
+          supabase.from('patient_profiles').select('full_name, age, gender, avatar_path').eq('user_id', user.id).maybeSingle(),
+          supabase.from('conversations').select('id, title, status, summary, created_at, updated_at, completed_at')
+            .eq('user_id', user.id).order('updated_at', { ascending: false })
+        ])
+        if (!active) return
+
+        if (profileResult.error) {
+          setNotice(`Could not load your patient profile: ${profileResult.error.message}`)
+        } else if (!profileResult.data) {
+          window.location.href = '/onboarding?role=patient'
+          return
+        } else {
+          let avatarUrl = ''
+          if (profileResult.data.avatar_path) {
+            const { data: avatar, error: avatarError } = await supabase
+              .storage.from(galleryBucket).createSignedUrl(profileResult.data.avatar_path, 3600)
+            if (avatarError) {
+              setNotice(`Could not load your profile photo: ${avatarError.message}`)
+            } else {
+              avatarUrl = avatar.signedUrl
+            }
+          }
+          if (!active) return
+          setPatientProfile({
+            name: profileResult.data.full_name,
+            age: String(profileResult.data.age),
+            gender: profileResult.data.gender,
+            avatarPath: profileResult.data.avatar_path,
+            avatarUrl
+          })
+        }
+        if (conversationsResult.error) {
+          setNotice(`Could not load chat history: ${conversationsResult.error.message}`)
+        } else {
+          setChatHistory(conversationsResult.data || [])
+        }
+        try {
+          setUploads(await loadGalleryItems(user.id))
+        } catch (galleryError) {
+          if (active) setNotice(`Could not load your health gallery: ${galleryError.message}`)
+        }
+        if (active) setIsAuthLoading(false)
+      } catch (error) {
+        if (active) {
+          setNotice(`Could not load your account data: ${error.message}`)
+          setIsAuthLoading(false)
+        }
+      }
+    }
+
+    void loadAccountData()
+    const { data: { subscription } } = supabase?.auth.onAuthStateChange(event => {
+      if (event === 'SIGNED_OUT') window.location.href = '/login?role=patient'
+    }) || { data: { subscription: null } }
+    return () => {
+      active = false
+      subscription?.unsubscribe()
+    }
+  }, [previewMode])
+
+  const saveMessage = async (conversationId, role, content) => {
+    if (previewMode) throw new Error('Chat is unavailable in read-only preview mode.')
+    const { error } = await supabase.from('chat_messages').insert({
+      conversation_id: conversationId,
+      user_id: authUser.id,
+      role,
+      content
+    })
+    if (error) throw new Error(`Could not save this chat message: ${error.message}`)
+  }
+
+  const updateConversation = async (status, { title, summary } = {}) => {
+    if (previewMode) throw new Error('Chat is unavailable in read-only preview mode.')
+    if (!conversationIdRef.current) throw new Error('No saved conversation is active.')
+    const updates = {
+      status: getConversationStatus(status),
+      updated_at: new Date().toISOString()
+    }
+    if (title) updates.title = title
+    if (typeof summary === 'string') updates.summary = summary
+    if (status === 'completed') updates.completed_at = new Date().toISOString()
+    const { error } = await supabase.from('conversations').update(updates)
+      .eq('id', conversationIdRef.current).eq('user_id', authUser.id)
+    if (error) throw new Error(`Could not update the saved conversation: ${error.message}`)
+  }
+
+  const refreshChatHistory = async () => {
+    if (previewMode || !authUser) return []
+    const { data, error } = await supabase
+      .from('conversations')
+      .select('id, title, status, summary, created_at, updated_at, completed_at')
+      .eq('user_id', authUser.id)
+      .order('updated_at', { ascending: false })
+    if (error) throw new Error(`Could not refresh chat history: ${error.message}`)
+    setChatHistory(data || [])
+    return data || []
+  }
+
+  const openHistoryItem = async item => {
+    if (previewMode) return
+    setActiveHistory(item)
+    setHistoryMessages([])
+    setIsHistoryLoading(true)
+    try {
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('id, role, content, created_at')
+        .eq('conversation_id', item.id)
+        .eq('user_id', authUser.id)
+        .order('created_at', { ascending: true })
+      if (error) throw error
+      setHistoryMessages(data || [])
+    } catch (error) {
+      setNotice(`Could not load this conversation: ${error.message}`)
+    } finally {
+      setIsHistoryLoading(false)
+    }
+  }
+
+  const startInterview = async ({ deletePrevious = false } = {}) => {
+    if (previewMode) {
+      setNotice('Starting chats is unavailable in read-only preview mode.')
+      return
+    }
+    if (requestInFlightRef.current) return
+    if (!patientProfile) {
+      setNotice('Your patient profile is not available. Complete or reload profile setup before starting a chat.')
+      return
+    }
+    requestInFlightRef.current = true
+    const controller = new AbortController()
+    requestControllerRef.current = controller
+    setIsLoading(true)
+    setMessages([])
+    setSessionStatus('connecting')
+    setNotice('')
+    let cleanupWarning = ''
+
+    if (deletePrevious && sessionIdRef.current) {
+      const previousSessionId = sessionIdRef.current
+      if (conversationIdRef.current && sessionStatus === 'active') {
+        try {
+          await updateConversation('interrupted')
+        } catch (error) {
+          setNotice(error.message)
+          requestInFlightRef.current = false
+          setIsLoading(false)
+          return
+        }
+      }
+      sessionIdRef.current = ''
+      setSessionId('')
+      try {
+        const response = await fetch(`/api/v1/sessions/${encodeURIComponent(previousSessionId)}`, {
+          method: 'DELETE'
+        })
+        if (!response.ok && response.status !== 404) {
+          throw new Error(`HTTP ${response.status}`)
+        }
+      } catch (error) {
+        cleanupWarning = `The previous interview could not be closed: ${error.message}`
+        console.warn('Could not close the previous clinical interview.', error)
+      }
+    }
+    if (deletePrevious) conversationIdRef.current = ''
+
+    try {
+      let result = await requestClinicalApi('/api/v1/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ homeopathic_mode: true }),
+        signal: controller.signal
+      })
+      if (typeof result.session_id !== 'string' || !result.session_id) {
+        throw new Error('The local clinical API did not return an interview session ID.')
+      }
+      if (controller.signal.aborted || !mountedRef.current) {
+        void fetch(`/api/v1/sessions/${encodeURIComponent(result.session_id)}`, { method: 'DELETE' })
+        return
+      }
+      const { data: conversation, error: conversationError } = await supabase.from('conversations')
+        .insert({
+          user_id: authUser.id,
+          clinical_session_id: result.session_id,
+          title: 'New consultation',
+          status: getConversationStatus(result.status)
+        })
+        .select('id')
+        .single()
+      if (conversationError) {
+        void fetch(`/api/v1/sessions/${encodeURIComponent(result.session_id)}`, { method: 'DELETE' })
+        throw new Error(`Could not save this conversation: ${conversationError.message}`)
+      }
+      conversationIdRef.current = conversation.id
+      sessionIdRef.current = result.session_id
+      setSessionId(result.session_id)
+
+      let reply = getInterviewReply(result)
+      const autoAnsweredQuestions = new Set()
+      while (result.status === 'active' && reply.questionId) {
+        const answer = getProfileAnswer(reply.questionId, patientProfile)
+        if (!answer || autoAnsweredQuestions.has(reply.questionId)) break
+        autoAnsweredQuestions.add(reply.questionId)
+        result = await requestClinicalApi(`/api/v1/sessions/${encodeURIComponent(result.session_id)}/responses`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ patient_response: answer }),
+          signal: controller.signal
+        })
+        if (controller.signal.aborted || !mountedRef.current) return
+        reply = getInterviewReply(result)
+      }
+
+      setSessionStatus(result.status)
+      const firstMessage = { id: Date.now(), from: 'assistant', ...reply }
+      setMessages([firstMessage])
+      await saveMessage(conversation.id, 'assistant', reply.text)
+      await updateConversation(result.status, { summary: reply.summary })
+      await refreshChatHistory()
+      setNotice(cleanupWarning)
+    } catch (error) {
+      if (!controller.signal.aborted && mountedRef.current) {
+        setSessionStatus('error')
+        setNotice(error.message)
+        if (conversationIdRef.current) {
+          try {
+            await updateConversation('error')
+          } catch (saveError) {
+            console.error('Could not mark the conversation as interrupted.', saveError)
+          }
+        }
+      }
+    } finally {
+      requestInFlightRef.current = false
+      if (mountedRef.current) setIsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      requestControllerRef.current?.abort()
+      if (conversationIdRef.current && authUserRef.current) {
+        void supabase.from('conversations')
+          .update({ status: 'interrupted', updated_at: new Date().toISOString() })
+          .eq('id', conversationIdRef.current)
+          .eq('user_id', authUserRef.current.id)
+          .eq('status', 'active')
+          .then(({ error }) => {
+            if (error) console.warn('Could not mark the clinical interview as interrupted.', error)
+          })
+      }
+      const currentSessionId = sessionIdRef.current
+      if (currentSessionId) {
+        void fetch(`/api/v1/sessions/${encodeURIComponent(currentSessionId)}`, { method: 'DELETE', keepalive: true })
+          .then(response => {
+            if (!response.ok && response.status !== 404) {
+              console.warn(`Could not close clinical interview session (HTTP ${response.status}).`)
+            }
+          })
+          .catch(error => console.warn('Could not close the clinical interview session.', error))
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [messages])
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('is-visible')
+        observer.unobserve(entry.target)
+      }
+    }), { threshold: 0.1 })
+    document.querySelectorAll('.dash-scroll-reveal').forEach(element => observer.observe(element))
+    return () => observer.disconnect()
+  }, [activeView])
+
+  const addMessage = async () => {
+    if (previewMode) {
+      setNotice('Sending messages is unavailable in read-only preview mode.')
+      return
+    }
+    const text = draft.trim()
+    if (!text || isLoading || requestInFlightRef.current) return
+    if (!patientProfile) {
+      setNotice('Your patient profile is not available. Complete or reload profile setup before starting a chat.')
+      return
+    }
+    if (!sessionId || sessionStatus === 'idle' || sessionStatus === 'error') {
+      setDraft('')
+      await startInterview({ deletePrevious: Boolean(sessionIdRef.current) })
+      return
+    }
+    if (sessionStatus !== 'active') return
+
+    requestInFlightRef.current = true
+    const controller = new AbortController()
+    requestControllerRef.current = controller
+    setIsLoading(true)
+    setNotice('')
+    let patientMessageSaved = false
+    try {
+      const isFirstPatientAnswer = !messages.some(message => message.from === 'patient')
+      await saveMessage(conversationIdRef.current, 'patient', text)
+      patientMessageSaved = true
+      if (isFirstPatientAnswer) {
+        await updateConversation('active', { title: text.slice(0, 64) || 'New consultation' })
+      }
+      setMessages(current => [...current, { id: Date.now(), from: 'patient', text }])
+      setDraft('')
+      const result = await requestClinicalApi(`/api/v1/sessions/${encodeURIComponent(sessionId)}/responses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patient_response: text }),
+        signal: controller.signal
+      })
+      if (controller.signal.aborted || !mountedRef.current) return
+      const reply = getInterviewReply(result)
+      setSessionStatus(result.status)
+      setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', ...reply }])
+      await saveMessage(conversationIdRef.current, 'assistant', reply.text)
+      await updateConversation(result.status, {
+        summary: reply.summary,
+        title: isFirstPatientAnswer ? text.slice(0, 64) || 'New consultation' : undefined
+      })
+      await refreshChatHistory()
+    } catch (error) {
+      if (!controller.signal.aborted && mountedRef.current) {
+        const messageSaveFailed = error.message.startsWith('Could not save this chat message:')
+        if (messageSaveFailed && !patientMessageSaved) {
+          setDraft(text)
+          setNotice(`${error.message} Your answer was not sent to the clinical interview.`)
+          return
+        }
+        setSessionStatus('error')
+        setNotice(`Could not continue the interview: ${error.message}`)
+        try {
+          await updateConversation('error')
+        } catch (saveError) {
+          setNotice(`Could not continue the interview: ${error.message} ${saveError.message}`)
+        }
+      }
+    } finally {
+      requestInFlightRef.current = false
+      if (mountedRef.current) setIsLoading(false)
+    }
+  }
+
+  const getDriveAccessToken = () => {
+    if (!driveAuth || driveAuth.expiresAt <= Date.now()) {
+      if (driveAuth) {
+        setDriveAuth(null)
+        setDriveFolderId('')
+      }
+      return ''
+    }
+    return driveAuth.accessToken
+  }
+
+  const connectGoogleDrive = async () => {
+    if (previewMode) {
+      setNotice('Google Drive is unavailable in read-only preview mode.')
+      return
+    }
+    if (!isGoogleDriveConfigured) {
+      setNotice('Google Drive is not configured. Add VITE_GOOGLE_CLIENT_ID to .env.local and restart the frontend.')
+      return
+    }
+    if (!isGoogleIdentityReady) {
+      setNotice('Google Drive is still loading. Please try again in a moment.')
+      return
+    }
+
+    setIsDriveConnecting(true)
+    setNotice('')
+    try {
+      const { accessToken, expiresIn } = await requestGoogleDriveAccessToken()
+      const expiresAt = Date.now() + expiresIn * 1000
+      const folderId = await getOrCreateGoogleDriveFolder(accessToken)
+      const driveFiles = await listGoogleDriveFiles(accessToken, folderId)
+      setDriveAuth({ accessToken, expiresAt })
+      setDriveFolderId(folderId)
+      setUploads(current => [
+        ...driveFiles.map(mapGoogleDriveFile),
+        ...current.filter(item => item.storageProvider !== 'google_drive')
+      ])
+      setNotice('Google Drive connected. New gallery uploads will be saved to your Drive.')
+    } catch (error) {
+      setDriveAuth(null)
+      setDriveFolderId('')
+      setNotice(`Could not connect Google Drive: ${error.message}`)
+    } finally {
+      setIsDriveConnecting(false)
+    }
+  }
+
+  const disconnectGoogleDrive = () => {
+    setDriveAuth(null)
+    setDriveFolderId('')
+    setNotice('Google Drive disconnected for this session. Your files remain in your Google Drive.')
+  }
+
+  const openGalleryFilePicker = () => {
+    if (previewMode) {
+      setNotice('File uploads are unavailable in read-only preview mode.')
+      return
+    }
+    if (!getDriveAccessToken()) {
+      setNotice('Connect Google Drive before adding files. Use the Connect Google Drive button in your gallery.')
+      return
+    }
+    galleryFileInputRef.current?.click()
+  }
+
+  const handleUpload = async event => {
+    const input = event.currentTarget
+    const files = Array.from(input.files || [])
+    input.value = ''
+    if (!files.length) return
+    if (previewMode) {
+      setNotice('File uploads are unavailable in read-only preview mode.')
+      return
+    }
+    const invalidFiles = files.filter(file => !allowedFileTypes.has(file.type) || file.size <= 0 || file.size > maxUploadBytes)
+    if (invalidFiles.length) {
+      setNotice('Only JPEG, PNG, WebP, GIF, or PDF files up to 50 MB each can be uploaded.')
+      return
+    }
+    const accessToken = getDriveAccessToken()
+    if (!accessToken) {
+      setNotice('Connect Google Drive before adding files. Use the Connect Google Drive button in your gallery.')
+      return
+    }
+
+    setNotice('')
+    const uploadedItems = []
+    const failedFiles = []
+    let folderId = driveFolderId
+    for (const file of files) {
+      try {
+        if (!folderId) {
+          folderId = await getOrCreateGoogleDriveFolder(accessToken)
+          setDriveFolderId(folderId)
+        }
+        const uploadedFile = await uploadGoogleDriveFile(accessToken, folderId, file)
+        uploadedItems.push(mapGoogleDriveFile(uploadedFile))
+      } catch (error) {
+        failedFiles.push(`${file.name}: ${error.message}`)
+      }
+    }
+    if (uploadedItems.length) setUploads(current => [...uploadedItems, ...current])
+    setNotice(failedFiles.length
+      ? `Some files could not be fully saved: ${failedFiles.join('; ')}`
+      : `${uploadedItems.length} file${uploadedItems.length === 1 ? '' : 's'} saved to your Google Drive gallery.${activeView === 'chat' ? ' The clinical API does not receive file attachments.' : ''}`)
+  }
+
+  const deleteGalleryItem = async () => {
+    if (previewMode) {
+      setNotice('File changes are unavailable in read-only preview mode.')
+      return
+    }
+    if (!selectedUpload || !window.confirm(`Delete "${selectedUpload.title}" from your health gallery?`)) return
+    setIsDeletingUpload(true)
+    setNotice('')
+    try {
+      if (selectedUpload.storageProvider === 'google_drive') {
+        const accessToken = getDriveAccessToken()
+        if (!accessToken) throw new Error('Reconnect Google Drive before deleting this file.')
+        await deleteGoogleDriveFile(accessToken, selectedUpload.driveFileId)
+      } else {
+        const { error: storageError } = await supabase.storage.from(galleryBucket).remove([selectedUpload.storagePath])
+        if (storageError) throw storageError
+        const { error: rowError } = await supabase.from('gallery_items').delete()
+          .eq('id', selectedUpload.id).eq('user_id', authUser.id).select('id').single()
+        if (rowError) throw rowError
+      }
+      setUploads(current => current.filter(item => item.id !== selectedUpload.id))
+      closeGalleryPreview()
+      setNotice('File deleted from your health gallery.')
+    } catch (error) {
+      setNotice(`Could not delete this file: ${error.message}`)
+    } finally {
+      setIsDeletingUpload(false)
+    }
+  }
+
+  const openGalleryItem = async item => {
+    if (previewMode) {
+      setNotice('File previews are unavailable in read-only preview mode.')
+      return
+    }
+    setNotice('')
+    if (item.storageProvider === 'google_drive') {
+      const accessToken = getDriveAccessToken()
+      if (!accessToken) {
+        setNotice('Reconnect Google Drive to preview this file.')
+        return
+      }
+      try {
+        const fileBlob = await downloadGoogleDriveFile(accessToken, item.driveFileId)
+        const previewUrl = URL.createObjectURL(fileBlob)
+        if (drivePreviewObjectUrlRef.current) URL.revokeObjectURL(drivePreviewObjectUrlRef.current)
+        drivePreviewObjectUrlRef.current = previewUrl
+        setSelectedUpload({ ...item, src: previewUrl })
+      } catch (error) {
+        setNotice(`Could not preview this Google Drive file: ${error.message}`)
+      }
+      return
+    }
+
+    setSelectedUpload(item)
+    const { data, error } = await supabase.storage.from(galleryBucket)
+      .createSignedUrl(item.storagePath, 3600)
+    if (error) {
+      setNotice(`Could not create a fresh preview link: ${error.message}`)
+      return
+    }
+    setSelectedUpload(current => current?.id === item.id ? { ...current, src: data.signedUrl } : current)
+  }
+
+  const closeGalleryPreview = () => {
+    if (drivePreviewObjectUrlRef.current) {
+      URL.revokeObjectURL(drivePreviewObjectUrlRef.current)
+      drivePreviewObjectUrlRef.current = ''
+    }
+    setSelectedUpload(null)
+  }
+
+  const signOut = async event => {
+    event.preventDefault()
+    if (previewMode) {
+      window.location.href = '/'
+      return
+    }
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      setNotice(`Could not sign out: ${error.message}`)
+      return
+    }
+    window.location.href = '/login?role=patient'
+  }
+
+  const startVoiceInput = () => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) {
+      setNotice('Voice input is not supported in this browser. You can type your message instead.')
+      return
+    }
+    const recognition = new Recognition()
+    recognition.lang = 'en-IN'
+    recognition.onresult = event => {
+      const transcript = event.results[0][0].transcript
+      setDraft(current => `${current}${current ? ' ' : ''}${transcript}`)
+      setNotice('')
+    }
+    recognition.onerror = () => setNotice('Voice input could not start. Please try again or type your message.')
+    recognition.start()
+  }
+
+  const connectDoctor = doctor => {
+    setSelectedDoctor(doctor)
+    setNotice(`${doctor.name} is selected in this preview. Your doctor connection has not been saved.`)
+  }
+
+  const navItems = [
+    { id: 'chat', label: 'Start a chat', icon: 'chat' },
+    { id: 'gallery', label: 'Health gallery', icon: 'files', count: uploads.length },
+    { id: 'history', label: 'Chat history', icon: 'history' },
+    { id: 'doctor', label: 'My doctor', icon: 'doctor' }
+  ]
+
+  const filteredDoctors = doctors.filter(doctor =>
+    `${doctor.name} ${doctor.specialty} ${doctor.location}`.toLowerCase().includes(search.toLowerCase())
+  )
+  const visibleUploads = uploads.filter(item => galleryFilter === 'All files' ||
+    (galleryFilter === 'Prescriptions' ? /prescription/i.test(item.title) : !/prescription/i.test(item.title)))
+  const patientName = patientProfile?.name || authUser?.user_metadata?.full_name || authUser?.email || 'Patient'
+  const patientInitials = patientName.split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'P'
+  const latestConversation = chatHistory[0]
+  const profileCardContent = <>
+    <span className="dash-avatar" aria-hidden="true">
+      {patientProfile?.avatarUrl ? <img src={patientProfile.avatarUrl} alt="" /> : patientInitials}
+    </span>
+    <span className="dash-profile-copy">
+      <strong data-preserve-text>{patientName}</strong>
+      <small>{previewMode ? 'Preview profile' : 'Patient account'}</small>
+    </span>
+    {!previewMode && <Icon name="arrow" size={15} />}
+  </>
+
+  if (isAuthLoading) return <div className="dash-auth-required" role="status">Loading your account…</div>
+  if (!authUser && !previewMode) return <div className="dash-auth-required">
+    <p role="status">{notice || 'Sign in to access your patient data.'}</p>
+    <a href="/login?role=patient">Go to sign in</a>
+  </div>
+
+  return <LocalizedTree locale={locale}><div className={`dashboard-app ${activeView === 'chat' ? 'chat-focused' : ''}`}>
+    <aside className="dash-sidebar">
+      <a className="dash-brand" href="/" aria-label="HomeoCliniQ home" data-preserve-text>
+        <span className="dash-logo"><img src={logo} alt="" /></span>
+        <span>HomeoClini<span>Q</span></span>
+      </a>
+
+      {previewMode
+        ? <div className="dash-profile">{profileCardContent}</div>
+        : <a className="dash-profile" href="/onboarding?role=patient" aria-label="Edit your patient profile">{profileCardContent}</a>}
+
+      <button className="dash-new-chat" disabled={previewMode || isLoading} onClick={() => { setActiveView('chat'); void startInterview({ deletePrevious: true }) }}>
+        <Icon name="plus" /> New conversation
+      </button>
+
+      <p className="dash-nav-label">YOUR SPACE</p>
+      <nav className="dash-nav" aria-label="Patient dashboard">
+        {navItems.map(item => <button key={item.id} className={activeView === item.id ? 'active' : ''} onClick={() => {
+          setActiveView(item.id)
+          setNotice('')
+          if (item.id === 'history') {
+            void refreshChatHistory().then(conversations => {
+              const firstConversation = conversations[0]
+              if (firstConversation) void openHistoryItem(firstConversation)
+              else {
+                setActiveHistory(null)
+                setHistoryMessages([])
+              }
+            }).catch(error => setNotice(error.message))
+          }
+        }} aria-current={activeView === item.id ? 'page' : undefined}>
+          <Icon name={item.icon} /><span>{item.label}</span>{item.count !== undefined && <small>{item.count}</small>}
+        </button>)}
+      </nav>
+
+      <div className="dash-side-bottom">
+        <a className="dash-logout" href={previewMode ? '/' : '/login?role=patient'} onClick={signOut}>{previewMode ? 'Exit preview' : 'Sign out'} <Icon name="arrow" size={15} /></a>
+      </div>
+    </aside>
+
+    <main className="dash-main">
+      <header className="dash-topbar">
+        <div className="dash-breadcrumb"><span>Patient space</span><span>/</span><strong>{navItems.find(item => item.id === activeView)?.label}</strong></div>
+        <div className="dash-top-actions">
+          <label className="dash-search"><Icon name="search" /><input value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setActiveView('doctor') }} placeholder="Find a doctor" aria-label="Find a doctor" /></label>
+          <LocalePicker locale={locale} onChange={onLocaleChange} />
+          <button className="dash-icon-button" aria-label="Notifications" onClick={() => setNotice('You’re all caught up in this preview.')}><Icon name="bell" /><i /></button>
+        </div>
+      </header>
+
+      <div className="dash-content">
+        {previewMode && <div className="dash-preview-banner" role="status">
+          Dashboard preview only. No Supabase account data is loaded, and chats or file changes are not saved.
+        </div>}
+        {activeView !== 'chat' && <div className="dash-heading-row">
+          <div>
+            <p className="dash-eyebrow">{activeView === 'chat' ? 'A LITTLE SPACE TO BE HEARD' : 'YOUR HEALTH, IN ONE PLACE'}</p>
+            <h1>{activeView === 'chat' ? 'What would you like to share?' : activeView === 'gallery' ? 'Your health gallery' : activeView === 'history' ? 'Past conversations' : 'Your doctor connection'}</h1>
+            <p className="dash-subtitle">{activeView === 'chat' ? 'Take your time. You can type, speak, or add files to your gallery.' : activeView === 'gallery' ? 'Prescriptions, reports, and images you’ve added.' : activeView === 'history' ? 'Review saved transcripts and completed case summaries.' : 'See your connected doctor or explore other profiles.'}</p>
+          </div>
+          <span className="dash-demo-badge"><span /> {previewMode ? 'Preview only' : 'Account data'}</span>
+        </div>}
+
+        {notice && <p className="dash-notice" data-preserve-text role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss notice"><Icon name="close" size={15} /></button></p>}
+
+        {activeView === 'chat' && <div className="dash-chat-card dash-reveal">
+          {messages.length === 0 ? <div className="dash-chat-welcome">
+            <div className="dash-dancing-bubble" aria-hidden="true"><span /></div>
+            <p className="dash-chat-greeting">Hello, {patientName}</p>
+            <h1>How can I assist you today?</h1>
+            {isLoading
+              ? <div className="dash-chat-welcome-note dash-typing-indicator dash-typing-indicator-welcome" role="status" aria-label="HomeoCliniQ assistant is preparing a question"><span /><span /><span /></div>
+              : <p className="dash-chat-welcome-note">{previewMode
+                ? 'This is a read-only dashboard preview. Sign-in is required to start a clinical interview.'
+                : 'Type anything to begin; your first draft is cleared and the interview starts with a question.'}</p>}
+            <button className="dash-start-interview" disabled={previewMode || isLoading} onClick={() => void startInterview({ deletePrevious: Boolean(sessionIdRef.current) })}>
+              <Icon name="chat" size={17} />
+              {previewMode ? 'Read-only preview' : isLoading ? 'Starting your chat...' : sessionStatus === 'error' ? 'Try again' : 'Start your chat'}
+            </button>
+          </div> : <div className="dash-chat-body" aria-live="polite">
+            <div className="dash-date-divider"><span>Today · New case</span></div>
+            {messages.map((message, index) => <div key={message.id} className={`dash-message ${message.from === 'patient' ? 'from-patient' : 'from-assistant'}`}>
+              {message.from === 'assistant' && <span className="dash-message-mark" aria-hidden="true"><img src="/photos/chatbot-logo.png" alt="" /></span>}
+              <div>
+                <p data-preserve-text>{message.text}</p>
+                <small>{message.from === 'patient' ? 'You' : <span data-preserve-text>HomeoCliniQ assistant</span>}</small>
+                {message.from === 'assistant' && index === messages.length - 1 && sessionStatus === 'active' && message.suggestions?.length > 0 && <div className="dash-suggestion-cards" aria-label="Suggested answers">
+                  {message.suggestions.map(suggestion => <button
+                    key={suggestion}
+                    type="button"
+                    disabled={isLoading || sessionStatus !== 'active'}
+                    onClick={() => setDraft(suggestion)}
+                  >{suggestion}</button>)}
+                </div>}
+              </div>
+            </div>)}
+            {isLoading && <div className="dash-message from-assistant dash-message-typing" role="status" aria-label="HomeoCliniQ assistant is typing">
+              <span className="dash-message-mark" aria-hidden="true"><img src="/photos/chatbot-logo.png" alt="" /></span>
+              <div className="dash-typing-indicator" aria-hidden="true"><span /><span /><span /></div>
+            </div>}
+            <div ref={messageEndRef} />
+          </div>}
+          <div className="dash-chat-compose-area">
+            <form className="dash-composer" onSubmit={event => { event.preventDefault(); addMessage() }}>
+              <textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); addMessage() } }} rows="2" placeholder={previewMode ? 'Read-only preview' : sessionStatus === 'active' ? 'Type your answer...' : 'Type anything to start...'} aria-label={sessionStatus === 'active' ? 'Answer the clinical intake question' : 'Type a message to start the chat'} disabled={previewMode || isLoading || ['connecting', 'requires_clinician', 'completed'].includes(sessionStatus)} />
+              <div className="dash-composer-bottom">
+                <div className="dash-composer-tools">
+                  <input ref={fileInputRef} className="dash-file-input" type="file" accept="image/*,.pdf,application/pdf" multiple onChange={handleUpload} aria-label="Attach prescriptions or images" disabled={previewMode} />
+                  <button type="button" onClick={() => {
+                    if (previewMode) {
+                      setNotice('File uploads are unavailable in read-only preview mode.')
+                      return
+                    }
+                    if (!getDriveAccessToken()) {
+                      setNotice('Connect Google Drive from your health gallery before adding files.')
+                      return
+                    }
+                    fileInputRef.current?.click()
+                  }} disabled={previewMode}><Icon name="clip" size={17} /> Add to gallery</button>
+                  <button type="button" onClick={startVoiceInput} disabled={previewMode}><Icon name="mic" size={17} /> Speak</button>
+                </div>
+                <button className="dash-send" type="submit" disabled={previewMode || !draft.trim() || isLoading || ['connecting', 'requires_clinician', 'completed'].includes(sessionStatus)} aria-label="Send to intake assistant"><Icon name="send" size={17} /></button>
+              </div>
+            </form>
+            <div className="dash-prompt-row">
+              <span className="dash-saved-prompts-label"><span aria-hidden="true">✦</span> Saved prompts</span>
+              <button disabled={isLoading || sessionStatus !== 'active'} onClick={() => setDraft("I don't know.")}>I’m not sure</button>
+              <button disabled={isLoading || sessionStatus !== 'active'} onClick={() => setDraft('I prefer not to answer.')}>Prefer not to answer</button>
+            </div>
+            <p className="dash-disclaimer">This tool helps organize what you share. It does not provide diagnoses or urgent medical care.</p>
+          </div>
+        </div>}
+
+        {activeView === 'gallery' && <div className="dash-gallery-view dash-reveal">
+          <div className="dash-section-toolbar"><div><strong>{visibleUploads.length} files</strong><span>{previewMode ? ' · No account files loaded' : ' · In your Google Drive or existing private gallery'}</span></div><button className="dash-outline-button" disabled={previewMode} onClick={openGalleryFilePicker}><Icon name="plus" size={16} /> Add files</button></div>
+          <div className="dash-drive-connection">
+            <div>
+              <strong>{previewMode ? 'Google Drive unavailable in preview' : driveAuth ? 'Google Drive connected' : 'Save new files to your own Google Drive'}</strong>
+              <span>{previewMode
+                ? 'Connect a patient account to manage its Google Drive files.'
+                : driveAuth
+                ? 'Connected for this browser session. Reconnect after reloading the page.'
+                : isGoogleDriveConfigured
+                  ? 'Connect your Google account to upload and view Drive files.'
+                  : 'Google Drive setup is incomplete. Add VITE_GOOGLE_CLIENT_ID to .env.local and restart the frontend.'}</span>
+            </div>
+            <button
+              className="dash-outline-button"
+              type="button"
+              disabled={previewMode || isDriveConnecting || (isGoogleDriveConfigured && !isGoogleIdentityReady)}
+              onClick={() => driveAuth ? disconnectGoogleDrive() : void connectGoogleDrive()}
+            >{previewMode ? 'Unavailable in preview' : isDriveConnecting ? 'Connecting…' : driveAuth ? 'Disconnect' : isGoogleDriveConfigured ? 'Connect Google Drive' : 'Set up Google Drive'}</button>
+          </div>
+          <div className="dash-filter-row">{['All files', 'Prescriptions', 'Reports & images'].map(filter => <button key={filter} className={galleryFilter === filter ? 'selected' : ''} aria-pressed={galleryFilter === filter} onClick={() => setGalleryFilter(filter)}>{filter}</button>)}</div>
+          <div className="dash-gallery-grid">{visibleUploads.map(item => <button className="dash-upload-card dash-scroll-reveal" key={item.id} onClick={() => void openGalleryItem(item)}>
+            <span className={`dash-upload-preview ${item.type}`}>{item.src ? <img src={item.src} alt="" /> : <span className="dash-paper-preview"><i /><i /><i /><b>{item.type === 'image' ? 'IMG' : 'PDF'}</b></span>}<span className="dash-file-type">{item.type === 'image' ? 'IMG' : 'PDF'}</span></span>
+            <span className="dash-upload-meta"><strong data-preserve-text>{item.title}</strong><small data-preserve-text>{item.detail}</small><small data-preserve-text>{item.date}</small></span>
+          </button>)}</div>
+          {!visibleUploads.length && <p className="dash-empty-state">{previewMode
+            ? 'Patient files are not loaded in this read-only preview.'
+            : 'Your health gallery is empty. Add a prescription, report, or image to get started.'}</p>}
+          <input ref={galleryFileInputRef} className="dash-file-input" type="file" accept="image/*,.pdf,application/pdf" multiple onChange={handleUpload} aria-label="Upload health files" disabled={previewMode} />
+          <div className="dash-gallery-tip"><Icon name="files" size={19} /><p><strong>Keep everything together</strong><span>{previewMode
+            ? 'This preview does not load or change patient files.'
+            : 'New uploads are saved to the connected Google Drive. Existing Supabase gallery files remain available.'}</span></p><button onClick={() => setActiveView('chat')}>Go to chat <Icon name="arrow" size={15} /></button></div>
+        </div>}
+
+        {activeView === 'history' && <div className="dash-history-view dash-reveal">
+          <div className="dash-history-panel">
+            {chatHistory.map(item => <button key={item.id} className={`dash-history-item dash-scroll-reveal ${activeHistory?.id === item.id ? 'selected' : ''}`} onClick={() => void openHistoryItem(item)}>
+              <span className="dash-history-icon"><Icon name="chat" /></span><span className="dash-history-copy"><strong data-preserve-text>{item.title}</strong><small data-preserve-text>{formatDate(item.created_at)} · {getConversationState(item.status)}</small></span><Icon name="arrow" size={16} />
+            </button>)}
+            {!chatHistory.length && <p className="dash-empty-state">{previewMode
+              ? 'Conversation history is not loaded in this read-only preview.'
+              : 'Your saved conversations will appear here.'}</p>}
+          </div>
+          <div className="dash-history-detail">
+            {activeHistory ? <>
+              <span className="dash-detail-icon"><Icon name="history" size={20} /></span><p className="dash-eyebrow">CASE OVERVIEW</p><h2 data-preserve-text>{activeHistory.title}</h2><p className="dash-history-description">Started {formatDate(activeHistory.created_at)}. This conversation is saved to your account.</p>
+              <div className="dash-case-status"><span className={activeHistory.status === 'completed' ? 'complete' : ''}><Icon name={activeHistory.status === 'completed' ? 'check' : 'history'} size={15} /></span><p><strong>{getConversationState(activeHistory.status)}</strong><small>{activeHistory.status === 'completed' ? 'A clinical interview summary is available.' : 'Your saved conversation transcript is shown below.'}</small></p></div>
+              {activeHistory.summary && <div className="dash-summary-card"><strong>Case summary · Not a diagnosis</strong><p>{activeHistory.summary}</p></div>}
+              <h3 className="dash-transcript-heading">Conversation</h3>
+              {isHistoryLoading ? <p role="status">Loading conversation…</p> : <div className="dash-history-transcript">
+                {historyMessages.map(message => <article key={message.id} className={`dash-transcript-message ${message.role === 'patient' ? 'patient' : 'assistant'}`}>
+                  <small>{message.role === 'patient' ? 'You' : 'HomeoCliniQ assistant'} · {formatDate(message.created_at)}</small>
+                  <p>{message.content}</p>
+                </article>)}
+                {!historyMessages.length && <p className="dash-empty-state">No saved messages in this conversation.</p>}
+              </div>}
+            </> : <p className="dash-empty-state">Select a conversation to view its saved transcript and summary.</p>}
+          </div>
+        </div>}
+
+        {activeView === 'doctor' && <div className="dash-doctor-view dash-reveal">
+          <div className="dash-doctor-current"><div className="dash-doctor-photo"><img src={selectedDoctor.image || doctorImage} alt="" /></div><div className="dash-doctor-current-copy"><p className="dash-eyebrow">CURRENT CONNECTION · PREVIEW</p><h2 data-preserve-text>{selectedDoctor.name}</h2><p data-preserve-text>{selectedDoctor.specialty}</p><small data-preserve-text>{selectedDoctor.location}</small></div><span className="dash-connected"><Icon name="check" size={14} /> Connected</span></div>
+          <div className="dash-directory-head"><div><h2>Find another doctor</h2><p>Browse sample profiles. Real doctor listings will be connected later.</p></div><label className="dash-search dash-doctor-search"><Icon name="search" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, specialty, or location" aria-label="Search doctors" /></label></div>
+          <div className="dash-doctor-list">{filteredDoctors.map(doctor => <article className="dash-doctor-result dash-scroll-reveal" key={doctor.id}>
+            <span className="dash-doctor-result-photo">{doctor.image ? <img src={doctor.image} alt="" /> : doctor.name.split(' ').slice(1).map(part => part[0]).join('')}</span>
+            <div><strong data-preserve-text>{doctor.name}</strong><p data-preserve-text>{doctor.specialty}</p><small data-preserve-text>{doctor.location}</small></div>
+            {selectedDoctor.id === doctor.id ? <span className="dash-current-label">Current doctor</span> : <button className="dash-outline-button" onClick={() => connectDoctor(doctor)}>Connect</button>}
+          </article>)}
+            {!filteredDoctors.length && <p className="dash-empty-state">No sample doctors match that search. Try another name or location.</p>}
+          </div>
+        </div>}
+      </div>
+    </main>
+
+    <aside className="dash-context">
+      <div className="dash-context-top"><span>MY CARE</span><button className="dash-icon-button" aria-label="Notifications" onClick={() => setNotice('You’re all caught up in this preview.')}><Icon name="bell" size={17} /><i /></button></div>
+      <div className="dash-connected-card dash-scroll-reveal">
+        <div className="dash-card-photo"><img src={selectedDoctor.image || doctorImage} alt="" /><span><Icon name="check" size={13} /></span></div>
+        <p className="dash-eyebrow">YOUR DOCTOR · SAMPLE</p><h2 data-preserve-text>{selectedDoctor.name}</h2><p data-preserve-text>{selectedDoctor.specialty}</p>
+        <button onClick={() => setActiveView('doctor')}>View connection <Icon name="arrow" size={15} /></button>
+      </div>
+      <div className="dash-next-card dash-scroll-reveal">
+        <div className="dash-card-heading"><span className="dash-mini-icon"><Icon name="calendar" size={16} /></span><span><strong>Appointment</strong><small>Next step</small></span></div>
+        <p className="dash-muted-copy">Appointment details will appear here after your doctor reviews your case.</p>
+        <div className="dash-appointment-state"><span /><strong>Not scheduled yet</strong></div>
+      </div>
+      <div className="dash-progress-card dash-scroll-reveal">
+        <p className="dash-eyebrow">RECENT CASE</p><div className="dash-progress-head"><strong>{latestConversation?.title || 'No conversations yet'}</strong><span>{latestConversation ? getConversationState(latestConversation.status) : 'Ready'}</span></div>
+        <div className="dash-progress-track"><i /></div><p className="dash-muted-copy">{latestConversation?.summary || 'Your saved interview summary will appear here when the clinical interview is complete.'}</p>
+        <button onClick={() => setActiveView('history')}>View case history <Icon name="arrow" size={15} /></button>
+      </div>
+      <div className="dash-context-photo dash-scroll-reveal"><img src={clinicImage} alt="" /><span>Care starts with a conversation.</span></div>
+      <p className="dash-photo-credit">Sample imagery · Unsplash</p>
+    </aside>
+
+    {selectedUpload && <div className="dash-modal-backdrop" role="presentation" onClick={closeGalleryPreview}>
+      <div className="dash-upload-modal" role="dialog" aria-modal="true" aria-labelledby="dash-modal-title" onClick={event => event.stopPropagation()}>
+        <button className="dash-modal-close" onClick={closeGalleryPreview} aria-label="Close preview"><Icon name="close" /></button>
+        {selectedUpload.src && selectedUpload.type === 'image' ? <img className="dash-modal-image" src={selectedUpload.src} alt="" /> : selectedUpload.src ? <iframe className="dash-modal-pdf" src={selectedUpload.src} title={`Preview of ${selectedUpload.title}`} data-preserve-text /> : <div className="dash-modal-document"><Icon name="files" size={34} /><span>File preview unavailable</span><small>Try closing and reopening this item.</small></div>}
+        <p className="dash-eyebrow">HEALTH GALLERY · <span data-preserve-text>{selectedUpload.date}</span></p><h2 id="dash-modal-title" data-preserve-text>{selectedUpload.title}</h2><p data-preserve-text>{selectedUpload.detail}</p>
+        <span className="dash-modal-preview-note">{selectedUpload.storageProvider === 'google_drive' ? 'Stored in your Google Drive. This app does not share gallery files with a doctor.' : 'Stored in your private account. This app does not share gallery files with a doctor.'}</span>
+        <button className="dash-delete-button" type="button" disabled={isDeletingUpload} onClick={() => void deleteGalleryItem()}>{isDeletingUpload ? 'Deleting…' : 'Delete file'}</button>
+      </div>
+    </div>}
+  </div></LocalizedTree>
+}

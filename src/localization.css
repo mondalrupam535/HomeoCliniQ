@@ -1,0 +1,81 @@
+.locale-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: inherit;
+  font-size: 0.8rem;
+}
+
+.locale-picker select {
+  max-width: 150px;
+  min-height: 36px;
+  padding: 6px 26px 6px 10px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.locale-picker option {
+  color: #172923;
+}
+
+.locale-service-status {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid #d6e5e2;
+  border-radius: 999px;
+  background: #fffffff2;
+  box-shadow: 0 8px 30px #173f4a1f;
+  color: #31555a;
+  font-size: 0.82rem;
+  line-height: 1;
+}
+
+.locale-service-spinner {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -90deg,
+    #6effd6 0turn,
+    #50dfff calc(var(--translation-progress) * 0.55turn),
+    #be78ff calc(var(--translation-progress) * 1turn),
+    #d9e8e5 0
+  );
+  filter: drop-shadow(0 0 2px #52f6d5aa) drop-shadow(0 0 6px #54cfff77);
+}
+
+.locale-service-spinner::after {
+  position: absolute;
+  inset: 4px;
+  border-radius: inherit;
+  background: #fff;
+  content: '';
+}
+
+.locale-service-status.error {
+  max-width: min(460px, calc(100vw - 32px));
+  line-height: 1.4;
+  border-color: #e8b8b8;
+  color: #7d2424;
+}
+
+@media (max-width: 760px) {
+  .locale-picker-label {
+    display: none;
+  }
+
+  .locale-picker select {
+    max-width: 120px;
+  }
+}
