@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import logo from '../HomeoCliniQ-logo.png'
-import doctorImage from './dashboard-doctor.jpg'
 import clinicImage from './dashboard-clinic.jpg'
 import './dashboard.css'
 import { LocalePicker, LocalizedTree, localizeValue } from './localization.jsx'
@@ -100,12 +99,6 @@ function mapGoogleDriveFile(file) {
   }
 }
 
-const doctors = [
-  { id: 1, name: 'Dr. Arjun Mehta', specialty: 'Family physician', location: 'Kolkata · Online consultations', image: doctorImage, current: true },
-  { id: 2, name: 'Dr. Ananya Bose', specialty: 'Homeopathic physician', location: 'Kolkata · Online & in clinic' },
-  { id: 3, name: 'Dr. Mira Sen', specialty: 'General physician', location: 'Howrah · Clinic visits' }
-]
-
 const galleryFolders = [
   { id: 'image', label: 'Images', description: 'Photos and scanned images' },
   { id: 'pdf', label: 'PDFs', description: 'Reports, prescriptions, and forms' },
@@ -142,7 +135,6 @@ const icons = {
   history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2M4 5v4h4" /></>,
   folder: <><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /><path d="M3 9h18" /></>,
   doctor: <><path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" /></>,
-  search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4 4" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
   clip: <><path d="m8 12.5 6.7-6.7a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5" /></>,
   send: <><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></>,
@@ -280,9 +272,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     : null)
   const [selectedGalleryFolder, setSelectedGalleryFolder] = useState('')
   const [uploads, setUploads] = useState([])
-  const [selectedDoctor, setSelectedDoctor] = useState(doctors[0])
-  const [search, setSearch] = useState('')
   const [notice, setNotice] = useState('')
+  const [notificationAnchor, setNotificationAnchor] = useState('')
   const [selectedUpload, setSelectedUpload] = useState(null)
   const [chatHistory, setChatHistory] = useState([])
   const [activeHistory, setActiveHistory] = useState(null)
@@ -422,6 +413,24 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   useEffect(() => () => {
     if (drivePreviewObjectUrlRef.current) URL.revokeObjectURL(drivePreviewObjectUrlRef.current)
   }, [])
+
+  useEffect(() => {
+    if (!notificationAnchor) return
+    const handlePointerDown = event => {
+      if (!(event.target instanceof Element) || !event.target.closest('.dash-notification-anchor')) {
+        setNotificationAnchor('')
+      }
+    }
+    const handleKeyDown = event => {
+      if (event.key === 'Escape') setNotificationAnchor('')
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [notificationAnchor])
 
   useEffect(() => {
     if (previewMode) {
@@ -1207,11 +1216,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     recognition.start()
   }
 
-  const connectDoctor = doctor => {
-    setSelectedDoctor(doctor)
-    setNotice(`${doctor.name} is selected in this preview. Your doctor connection has not been saved.`)
-  }
-
   const navItems = [
     { id: 'chat', label: 'Start a chat', icon: 'chat' },
     { id: 'gallery', label: 'Health gallery', icon: 'files', count: uploads.length },
@@ -1219,15 +1223,19 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     { id: 'doctor', label: 'My doctor', icon: 'doctor' }
   ]
 
-  const filteredDoctors = doctors.filter(doctor =>
-    `${doctor.name} ${doctor.specialty} ${doctor.location}`.toLowerCase().includes(search.toLowerCase())
-  )
   const visibleUploads = uploads.filter(item => item.type === selectedGalleryFolder)
   const activeGalleryFolder = galleryFolders.find(folder => folder.id === selectedGalleryFolder)
   const patientName = patientProfile?.name || authUser?.user_metadata?.full_name || authUser?.email || 'Patient'
   const patientInitials = patientName.split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'P'
   const latestConversation = chatHistory[0]
   const visibleHistoryMessages = historyMessages.filter(message => !isRawCompletionSummaryMessage(message))
+  const notificationPopover = <div className="dash-notification-popover" id="patient-notifications" role="dialog" aria-labelledby="patient-notifications-title">
+    <div className="dash-notification-popover-header">
+      <h2 id="patient-notifications-title">Notifications</h2>
+      <button className="dash-icon-button" aria-label="Close notifications" onClick={() => setNotificationAnchor('')}><Icon name="close" size={16} /></button>
+    </div>
+    <p className="dash-notification-empty" role="status">No messages or appointments from a doctor yet.</p>
+  </div>
   const profileCardContent = <>
     <span className="dash-avatar" aria-hidden="true">
       {patientProfile?.avatarUrl ? <img src={patientProfile.avatarUrl} alt="" /> : patientInitials}
@@ -1289,9 +1297,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       <header className="dash-topbar">
         <div className="dash-breadcrumb"><span>Patient space</span><span>/</span><strong>{navItems.find(item => item.id === activeView)?.label}</strong></div>
         <div className="dash-top-actions">
-          <label className="dash-search"><Icon name="search" /><input value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setActiveView('doctor') }} placeholder="Find a doctor" aria-label="Find a doctor" /></label>
           <LocalePicker locale={locale} onChange={onLocaleChange} />
-          <button className="dash-icon-button" aria-label="Notifications" onClick={() => setNotice('You’re all caught up in this preview.')}><Icon name="bell" /><i /></button>
+          <div className="dash-notification-anchor">
+            <button className="dash-icon-button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded={notificationAnchor === 'topbar'} aria-controls={notificationAnchor === 'topbar' ? 'patient-notifications' : undefined} onClick={() => setNotificationAnchor(current => current === 'topbar' ? '' : 'topbar')}><Icon name="bell" /></button>
+            {notificationAnchor === 'topbar' && notificationPopover}
+          </div>
         </div>
       </header>
 
@@ -1303,7 +1313,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
           <div>
             <p className="dash-eyebrow">{activeView === 'chat' ? 'A LITTLE SPACE TO BE HEARD' : 'YOUR HEALTH, IN ONE PLACE'}</p>
             <h1>{activeView === 'chat' ? 'What would you like to share?' : activeView === 'gallery' ? 'Your health gallery' : activeView === 'history' ? 'Past conversations' : 'Your doctor connection'}</h1>
-            <p className="dash-subtitle">{activeView === 'chat' ? 'Take your time. You can type, speak, or add files to your gallery.' : activeView === 'gallery' ? 'Prescriptions, reports, and images you’ve added.' : activeView === 'history' ? 'Review saved transcripts and completed case summaries.' : 'See your connected doctor or explore other profiles.'}</p>
+            <p className="dash-subtitle">{activeView === 'chat' ? 'Take your time. You can type, speak, or add files to your gallery.' : activeView === 'gallery' ? 'Prescriptions, reports, and images you’ve added.' : activeView === 'history' ? 'Review saved transcripts and completed case summaries.' : 'Doctor details will appear here when a real connection is available.'}</p>
           </div>
           <span className="dash-demo-badge"><span /> {previewMode ? 'Preview only' : 'Account data'}</span>
         </div>}
@@ -1484,30 +1494,32 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         </div>}
 
         {activeView === 'doctor' && <div className="dash-doctor-view dash-reveal">
-          <div className="dash-doctor-current"><div className="dash-doctor-photo"><img src={selectedDoctor.image || doctorImage} alt="" /></div><div className="dash-doctor-current-copy"><p className="dash-eyebrow">CURRENT CONNECTION · PREVIEW</p><h2 data-preserve-text>{selectedDoctor.name}</h2><p data-preserve-text>{selectedDoctor.specialty}</p><small data-preserve-text>{selectedDoctor.location}</small></div><span className="dash-connected"><Icon name="check" size={14} /> Connected</span></div>
-          <div className="dash-directory-head"><div><h2>Find another doctor</h2><p>Browse sample profiles. Real doctor listings will be connected later.</p></div><label className="dash-search dash-doctor-search"><Icon name="search" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, specialty, or location" aria-label="Search doctors" /></label></div>
-          <div className="dash-doctor-list">{filteredDoctors.map(doctor => <article className="dash-doctor-result dash-scroll-reveal" key={doctor.id}>
-            <span className="dash-doctor-result-photo">{doctor.image ? <img src={doctor.image} alt="" /> : doctor.name.split(' ').slice(1).map(part => part[0]).join('')}</span>
-            <div><strong data-preserve-text>{doctor.name}</strong><p data-preserve-text>{doctor.specialty}</p><small data-preserve-text>{doctor.location}</small></div>
-            {selectedDoctor.id === doctor.id ? <span className="dash-current-label">Current doctor</span> : <button className="dash-outline-button" onClick={() => connectDoctor(doctor)}>Connect</button>}
-          </article>)}
-            {!filteredDoctors.length && <p className="dash-empty-state">No sample doctors match that search. Try another name or location.</p>}
+          <div className="dash-empty-state dash-doctor-empty-state">
+            <Icon name="doctor" size={24} />
+            <h2>No doctor details available</h2>
+            <p>A real doctor connection has not been set up for this account yet.</p>
           </div>
         </div>}
       </div>
     </main>
 
     <aside className="dash-context">
-      <div className="dash-context-top"><span>MY CARE</span><button className="dash-icon-button" aria-label="Notifications" onClick={() => setNotice('You’re all caught up in this preview.')}><Icon name="bell" size={17} /><i /></button></div>
+      <div className="dash-context-top">
+        <span>MY CARE</span>
+        <div className="dash-notification-anchor">
+          <button className="dash-icon-button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded={notificationAnchor === 'context'} aria-controls={notificationAnchor === 'context' ? 'patient-notifications' : undefined} onClick={() => setNotificationAnchor(current => current === 'context' ? '' : 'context')}><Icon name="bell" size={17} /></button>
+          {notificationAnchor === 'context' && notificationPopover}
+        </div>
+      </div>
       <div className="dash-connected-card dash-scroll-reveal">
-        <div className="dash-card-photo"><img src={selectedDoctor.image || doctorImage} alt="" /><span><Icon name="check" size={13} /></span></div>
-        <p className="dash-eyebrow">YOUR DOCTOR · SAMPLE</p><h2 data-preserve-text>{selectedDoctor.name}</h2><p data-preserve-text>{selectedDoctor.specialty}</p>
-        <button onClick={() => setActiveView('doctor')}>View connection <Icon name="arrow" size={15} /></button>
+        <p className="dash-eyebrow">MY DOCTOR</p>
+        <h2>No doctor connected</h2>
+        <p>Doctor details will appear here when a real connection is available.</p>
+        <button onClick={() => setActiveView('doctor')}>View details <Icon name="arrow" size={15} /></button>
       </div>
       <div className="dash-next-card dash-scroll-reveal">
-        <div className="dash-card-heading"><span className="dash-mini-icon"><Icon name="calendar" size={16} /></span><span><strong>Appointment</strong><small>Next step</small></span></div>
-        <p className="dash-muted-copy">Appointment details will appear here after your doctor reviews your case.</p>
-        <div className="dash-appointment-state"><span /><strong>Not scheduled yet</strong></div>
+        <div className="dash-card-heading"><span className="dash-mini-icon"><Icon name="calendar" size={16} /></span><span><strong>Appointments</strong><small>Upcoming</small></span></div>
+        <p className="dash-muted-copy">No appointments scheduled.</p>
       </div>
       <div className="dash-progress-card dash-scroll-reveal">
         <p className="dash-eyebrow">RECENT CASE</p><div className="dash-progress-head"><strong>{latestConversation?.title || 'No conversations yet'}</strong><span>{latestConversation ? getConversationState(latestConversation.status) : 'Ready'}</span></div>

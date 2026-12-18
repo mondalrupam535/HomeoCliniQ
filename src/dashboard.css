@@ -309,47 +309,6 @@ a.dash-profile:focus-visible {
   gap: 13px;
 }
 
-.dash-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(250px, 30vw);
-  min-height: 38px;
-  padding: 0 11px;
-  border: 1px solid #e3edeb;
-  border-radius: 12px;
-  background: #ffffffb8;
-  color: #92a4a4;
-}
-
-.dash-search:focus-within {
-  border-color: #83bdb4;
-  box-shadow: 0 0 0 3px #54a99b16;
-}
-
-.dashboard-app .dash-search input:focus-visible {
-  outline: none;
-}
-
-.dash-search input,
-.dash-doctor-search input {
-  width: 100%;
-  min-width: 0;
-  min-height: 34px;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: #3d5a60;
-  font-size: .75rem;
-  cursor: text;
-}
-
-.dash-search input::placeholder,
-.dash-doctor-search input::placeholder {
-  color: #9aa9a9;
-}
-
 .dash-icon-button {
   position: relative;
   display: grid;
@@ -368,14 +327,48 @@ a.dash-profile:focus-visible {
   color: #328d8a;
 }
 
-.dash-icon-button i {
+.dash-notification-anchor {
+  position: relative;
+}
+
+.dash-notification-popover {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ee9b7e;
+  z-index: 20;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(320px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid #e0ebe8;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 16px 42px #204a471c;
+}
+
+.dash-notification-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dash-notification-popover-header h2 {
+  margin: 0;
+  color: #2d5057;
+  font-size: .92rem;
+}
+
+.dash-notification-popover-header .dash-icon-button {
+  width: 30px;
+  height: 30px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.dash-notification-empty {
+  margin: 14px 0 0;
+  color: #829493;
+  font-size: .75rem;
+  line-height: 1.5;
 }
 
 .dash-content {
@@ -470,8 +463,6 @@ a.dash-profile:focus-visible {
 .dash-chat-card,
 .dash-history-panel,
 .dash-history-detail,
-.dash-doctor-current,
-.dash-doctor-result,
 .dash-gallery-tip {
   border: 1px solid #e2ece9;
   border-radius: 18px;
@@ -1101,44 +1092,13 @@ a.dash-profile:focus-visible {
   box-shadow: 0 10px 30px #28626208;
 }
 
-.dash-card-photo {
-  position: relative;
-  width: 100%;
-  height: 125px;
-  overflow: hidden;
-  margin-bottom: 14px;
-  border-radius: 12px;
-  background: #d9eae5;
-}
-
-.dash-card-photo img,
 .dash-context-photo img,
-.dash-doctor-photo img,
-.dash-doctor-result-photo img,
 .dash-upload-preview>img,
 .dash-modal-image {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.dash-card-photo img {
-  object-position: center 35%;
-}
-
-.dash-card-photo>span {
-  position: absolute;
-  right: 9px;
-  bottom: 9px;
-  display: grid;
-  place-items: center;
-  width: 25px;
-  height: 25px;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: #50a78d;
-  color: #fff;
 }
 
 .dash-connected-card .dash-eyebrow,
@@ -1308,8 +1268,7 @@ a.dash-profile:focus-visible {
   gap: 17px;
 }
 
-.dash-section-toolbar,
-.dash-directory-head {
+.dash-section-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1787,15 +1746,13 @@ a.dash-profile:focus-visible {
   color: #468f86;
 }
 
-.dash-history-detail h2,
-.dash-directory-head h2 {
+.dash-history-detail h2 {
   margin: 0 0 7px;
   color: #2b5056;
   font-size: 1.2rem;
 }
 
-.dash-history-description,
-.dash-directory-head p {
+.dash-history-description {
   color: #839493;
   font-size: .76rem;
   line-height: 1.6;
@@ -1933,128 +1890,6 @@ a.dash-profile:focus-visible {
   transition: transform .2s, box-shadow .2s;
 }
 
-.dash-doctor-current {
-  display: flex;
-  align-items: center;
-  gap: 17px;
-  padding: 16px;
-}
-
-.dash-doctor-photo {
-  width: 105px;
-  height: 105px;
-  flex: none;
-  overflow: hidden;
-  border-radius: 14px;
-  background: #e6efec;
-}
-
-.dash-doctor-current-copy {
-  flex: 1;
-}
-
-.dash-doctor-current-copy h2 {
-  margin: 0 0 5px;
-  color: #2c5157;
-  font-size: 1.15rem;
-}
-
-.dash-doctor-current-copy>p:not(.dash-eyebrow) {
-  color: #697f80;
-  font-size: .77rem;
-}
-
-.dash-doctor-current-copy>small {
-  color: #95a3a1;
-  font-size: .68rem;
-}
-
-.dash-connected {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 9px;
-  border: 1px solid #d9ede2;
-  border-radius: 99px;
-  background: #f4fbf6;
-  color: #5b9b7f;
-  font-size: .63rem;
-}
-
-.dash-directory-head {
-  margin-top: 7px;
-}
-
-.dash-directory-head h2 {
-  font-size: 1.05rem;
-}
-
-.dash-directory-head p {
-  max-width: 380px;
-}
-
-.dash-doctor-search {
-  width: min(270px, 40%);
-  flex: none;
-}
-
-.dash-doctor-list {
-  display: grid;
-  gap: 9px;
-}
-
-.dash-doctor-result {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-}
-
-.dash-doctor-result-photo {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  flex: none;
-  overflow: hidden;
-  border: 1px solid #e5edeb;
-  border-radius: 13px;
-  background: #e8f1ed;
-  color: #5e8c82;
-  font-size: .74rem;
-  font-weight: 700;
-}
-
-.dash-doctor-result>div {
-  flex: 1;
-}
-
-.dash-doctor-result>div strong {
-  color: #4a6568;
-  font-size: .78rem;
-}
-
-.dash-doctor-result>div p {
-  margin: 3px 0;
-  color: #829493;
-  font-size: .69rem;
-}
-
-.dash-doctor-result>div small {
-  color: #9aa8a6;
-  font-size: .63rem;
-}
-
-.dash-doctor-result .dash-outline-button {
-  flex: none;
-}
-
-.dash-current-label {
-  flex: none;
-  color: #63957e;
-  font-size: .67rem;
-}
-
 .dash-empty-state {
   padding: 22px;
   border: 1px dashed #d9e8e4;
@@ -2062,6 +1897,28 @@ a.dash-profile:focus-visible {
   color: #829493;
   text-align: center;
   font-size: .78rem;
+}
+
+.dash-doctor-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 36px 22px;
+}
+
+.dash-doctor-empty-state>svg {
+  color: #6b9c91;
+}
+
+.dash-doctor-empty-state h2 {
+  margin: 0;
+  color: #2d5057;
+  font-size: 1rem;
+}
+
+.dash-doctor-empty-state p {
+  margin: 0;
+  line-height: 1.5;
 }
 
 .dash-modal-backdrop {
@@ -2356,9 +2213,6 @@ a.dash-profile:focus-visible {
   .dash-topbar {
     min-height: 66px;
   }
-  .dash-top-actions .dash-search {
-    width: min(220px, 36vw);
-  }
   .dash-content {
     padding-top: 27px;
   }
@@ -2406,9 +2260,7 @@ a.dash-profile:focus-visible {
     min-height: 59px;
   }
   .dash-breadcrumb span:first-child,
-  .dash-breadcrumb span:nth-child(2),
-  .dash-top-actions>.dash-search,
-  .dash-top-actions>.dash-icon-button {
+  .dash-breadcrumb span:nth-child(2) {
     display: none;
   }
   .dash-top-actions {
@@ -2469,7 +2321,6 @@ a.dash-profile:focus-visible {
     font-size: .7rem;
   }
   .dash-section-toolbar,
-  .dash-directory-head,
   .dash-drive-connection {
     align-items: flex-start;
   }
@@ -2521,46 +2372,6 @@ a.dash-profile:focus-visible {
   }
   .dash-history-detail {
     padding: 17px;
-  }
-  .dash-doctor-current {
-    position: relative;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 12px;
-  }
-  .dash-doctor-photo {
-    width: 75px;
-    height: 80px;
-  }
-  .dash-doctor-current-copy h2 {
-    font-size: .95rem;
-  }
-  .dash-doctor-current-copy .dash-eyebrow {
-    font-size: .52rem;
-  }
-  .dash-connected {
-    position: absolute;
-    right: 10px;
-    bottom: 9px;
-    font-size: .56rem;
-  }
-  .dash-directory-head {
-    flex-direction: column;
-  }
-  .dash-doctor-search {
-    width: 100%;
-  }
-  .dash-doctor-result {
-    gap: 8px;
-    padding: 9px;
-  }
-  .dash-doctor-result .dash-outline-button {
-    min-height: 32px;
-    padding: 0 8px;
-    font-size: .65rem;
-  }
-  .dash-current-label {
-    font-size: .57rem;
   }
 }
 
