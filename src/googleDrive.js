@@ -149,7 +149,7 @@ export async function listGoogleDriveFiles(accessToken, folderId, patientId) {
       q: `'${folderId}' in parents and trashed = false and appProperties has { key='${patientPropertyKey}' and value='${patientId}' }`,
       pageSize: '100',
       orderBy: 'createdTime desc',
-      fields: 'nextPageToken,files(id,name,mimeType,size,createdTime)'
+      fields: 'nextPageToken,files(id,name,mimeType,size,createdTime,appProperties)'
     })
     if (pageToken) searchParams.set('pageToken', pageToken)
     const result = await driveJsonRequest(
@@ -165,11 +165,11 @@ export async function listGoogleDriveFiles(accessToken, folderId, patientId) {
   return files
 }
 
-export async function uploadGoogleDriveFile(accessToken, folderId, file, patientId) {
+export async function uploadGoogleDriveFile(accessToken, folderId, file, patientId, appProperties = {}) {
   const mimeType = file.type || 'application/octet-stream'
   let sessionResponse
   try {
-    sessionResponse = await fetch(`${driveUploadApiUrl}/files?uploadType=resumable&fields=id,name,mimeType,size,createdTime`, {
+    sessionResponse = await fetch(`${driveUploadApiUrl}/files?uploadType=resumable&fields=id,name,mimeType,size,createdTime,appProperties`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -181,7 +181,7 @@ export async function uploadGoogleDriveFile(accessToken, folderId, file, patient
         name: file.name,
         mimeType,
         parents: [folderId],
-        appProperties: { [patientPropertyKey]: patientId }
+        appProperties: { ...appProperties, [patientPropertyKey]: patientId }
       })
     })
   } catch (error) {

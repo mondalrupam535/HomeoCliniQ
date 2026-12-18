@@ -5,7 +5,13 @@ import clinicImage from './dashboard-clinic.jpg'
 import './dashboard.css'
 import { LocalePicker, LocalizedTree, localizeValue } from './localization.jsx'
 import { supabase } from './supabase.js'
-import { getLiveReplyText, getQuestionDisplayText, getQuestionSuggestions } from './chatPresentation.js'
+import {
+  getLiveReplyText,
+  getQuestionDisplayText,
+  getQuestionSuggestions,
+  isRawCompletionSummaryMessage
+} from './chatPresentation.js'
+import { parseCaseSummary } from './caseSummary.js'
 import {
   downloadGoogleDriveFile,
   getOrCreateGoogleDriveFolder,
@@ -87,7 +93,8 @@ function mapGoogleDriveFile(file) {
     date: formatDate(file.createdTime || new Date().toISOString()),
     src: '',
     storageProvider: 'google_drive',
-    driveFileId: file.id
+    driveFileId: file.id,
+    caseSummaryConversationId: file.appProperties?.homeocliniq_conversation_id || ''
   }
 }
 
@@ -260,6 +267,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [activeHistory, setActiveHistory] = useState(null)
   const [historyMessages, setHistoryMessages] = useState([])
   const [isHistoryLoading, setIsHistoryLoading] = useState(false)
+  const [summaryPdfSavingIds, setSummaryPdfSavingIds] = useState([])
   const [conversationToDelete, setConversationToDelete] = useState(null)
   const [conversationDeleteError, setConversationDeleteError] = useState('')
   const [isDeletingConversation, setIsDeletingConversation] = useState(false)
@@ -273,6 +281,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const authUserRef = useRef(null)
   const requestInFlightRef = useRef(false)
   const requestControllerRef = useRef(null)
+  const summaryPdfSavingIdsRef = useRef(new Set())
   const mountedRef = useRef(false)
   const fileInputRef = useRef(null)
   const drivePreviewObjectUrlRef = useRef('')
@@ -675,12 +684,13 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setSessionStatus(result.status)
       const firstMessage = { id: Date.now(), from: 'assistant', ...reply, text: getLiveReplyText(reply) }
       setMessages([firstMessage])
-      await saveMessage(conversation.id, 'assistant', reply.text)
+      await saveMessage(conversation.id, 'assistant', firstMessage.text)
       await updateConversation(result.status, { summary: reply.summary })
       void refreshChatHistory().catch(error => {
         console.warn('Could not refresh chat history after starting the interview.', error)
       })
       setNotice(cleanupWarning)
+      if (reply.summary) void saveSummaryPdfToDrive(conversation.id, reply.summary)
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
         setSessionStatus('error')
@@ -781,13 +791,14 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       if (controller.signal.aborted || !mountedRef.current) return
       const reply = getInterviewReply(result)
       setSessionStatus(result.status)
+      const liveReplyText = getLiveReplyText(reply)
       setMessages(current => [...current, {
         id: Date.now() + 1,
         from: 'assistant',
         ...reply,
-        text: getLiveReplyText(reply)
+        text: liveReplyText
       }])
-      await saveMessage(conversationIdRef.current, 'assistant', reply.text)
+      await saveMessage(conversationIdRef.current, 'assistant', liveReplyText)
       await updateConversation(result.status, {
         summary: reply.summary,
         title: isFirstPatientAnswer ? text.slice(0, 64) || 'New consultation' : undefined
@@ -795,6 +806,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       void refreshChatHistory().catch(error => {
         console.warn('Could not refresh chat history after the interview response.', error)
       })
+      if (reply.summary) void saveSummaryPdfToDrive(conversationIdRef.current, reply.summary)
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
         const messageSaveFailed = error.message.startsWith('Could not save this chat message:')
@@ -861,8 +873,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         ...current.filter(item => item.storageProvider !== 'google_drive')
       ])
       setNotice(storageError
-        ? `Google Drive connected, but this browser could not save the session for page refresh: ${storageError.message}`
-        : 'Google Drive connected. Your connection will be restored after a refresh until the access token expires.')
+        ? `Google Drive connected for this session, but this browser could not save the connection for page refresh: ${storageError.message}`
+        : 'Google Drive connected. New completed summaries will be saved as PDFs automatically until the access token expires.')
     } catch (error) {
       setDriveAuth(null)
       setDriveFolderId('')
@@ -881,6 +893,84 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     setDriveAuth(null)
     setDriveFolderId('')
     setNotice('Google Drive disconnected for this session. Your files remain in your Google Drive.')
+  }
+
+  const saveSummaryPdfToDrive = async (conversationId, summary, createdAt = new Date().toISOString()) => {
+    if (previewMode) return
+    if (!authUser) {
+      setNotice('Your case summary is saved in Chat history, but your account is unavailable for Google Drive upload.')
+      return
+    }
+
+    const accessToken = getDriveAccessToken()
+    if (!accessToken) {
+      setNotice('Your case summary is saved in Chat history. Connect Google Drive in Health gallery to save it as a PDF.')
+      return
+    }
+    if (summaryPdfSavingIdsRef.current.has(conversationId)) return
+
+    summaryPdfSavingIdsRef.current.add(conversationId)
+    setSummaryPdfSavingIds(Array.from(summaryPdfSavingIdsRef.current))
+    setNotice('Saving your case summary as a PDF in Google Drive…')
+    try {
+      const folderId = driveFolderId || await getOrCreateGoogleDriveFolder(accessToken)
+      setDriveFolderId(folderId)
+      const driveFiles = await listGoogleDriveFiles(accessToken, folderId, authUser.id)
+      const existingFile = driveFiles.find(file => (
+        file.appProperties?.homeocliniq_conversation_id === conversationId
+        && file.appProperties?.homeocliniq_file_type === 'case_summary_pdf'
+      ))
+      if (existingFile) {
+        setUploads(current => [
+          mapGoogleDriveFile(existingFile),
+          ...current.filter(item => item.driveFileId !== existingFile.id)
+        ])
+        setNotice('This case summary PDF is already saved in your Google Drive.')
+        return
+      }
+
+      const { createCaseSummaryPdf } = await import('./caseSummaryPdf.js')
+      const pdfBlob = createCaseSummaryPdf(summary, { createdAt })
+      const date = Number.isFinite(new Date(createdAt).getTime())
+        ? new Date(createdAt).toISOString().slice(0, 10)
+        : new Date().toISOString().slice(0, 10)
+      const file = new File(
+        [pdfBlob],
+        `HomeoCliniQ-Case-Summary-${date}-${conversationId.slice(0, 8)}.pdf`,
+        { type: 'application/pdf' }
+      )
+      const uploadedFile = await uploadGoogleDriveFile(
+        accessToken,
+        folderId,
+        file,
+        authUser.id,
+        {
+          homeocliniq_conversation_id: conversationId,
+          homeocliniq_file_type: 'case_summary_pdf'
+        }
+      )
+      const savedSummaryFile = {
+        ...uploadedFile,
+        appProperties: {
+          ...uploadedFile.appProperties,
+          homeocliniq_conversation_id: conversationId,
+          homeocliniq_file_type: 'case_summary_pdf'
+        }
+      }
+      setUploads(current => [
+        mapGoogleDriveFile(savedSummaryFile),
+        ...current.filter(item => (
+          item.driveFileId !== uploadedFile.id
+          && item.caseSummaryConversationId !== conversationId
+        ))
+      ])
+      setNotice('Your completed case summary has been saved as a PDF in Google Drive.')
+    } catch (error) {
+      setNotice(`The summary is saved in Chat history, but its Google Drive PDF could not be saved: ${error.message}`)
+    } finally {
+      summaryPdfSavingIdsRef.current.delete(conversationId)
+      setSummaryPdfSavingIds(Array.from(summaryPdfSavingIdsRef.current))
+    }
   }
 
   const handleUpload = async event => {
@@ -1026,6 +1116,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const patientName = patientProfile?.name || authUser?.user_metadata?.full_name || authUser?.email || 'Patient'
   const patientInitials = patientName.split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'P'
   const latestConversation = chatHistory[0]
+  const visibleHistoryMessages = historyMessages.filter(message => !isRawCompletionSummaryMessage(message))
   const profileCardContent = <>
     <span className="dash-avatar" aria-hidden="true">
       {patientProfile?.avatarUrl ? <img src={patientProfile.avatarUrl} alt="" /> : patientInitials}
@@ -1187,7 +1278,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               <span>{previewMode
                 ? 'Connect a patient account to manage its Google Drive files.'
                 : driveAuth
-                  ? 'Connected in this browser. Refreshing the page will not disconnect Drive while your access token is valid.'
+                  ? 'New completed summaries will be saved as PDFs automatically while this Google Drive connection is valid.'
                 : isGoogleDriveConfigured
                   ? 'Connect your Google account to view files uploaded through your chat.'
                   : 'Google Drive setup is incomplete. Add VITE_GOOGLE_CLIENT_ID to .env.local and restart the frontend.'}</span>
@@ -1245,14 +1336,33 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
                 setConversationToDelete(activeHistory)
               }}>Delete conversation</button>}
               <div className="dash-case-status"><span className={activeHistory.status === 'completed' ? 'complete' : ''}><Icon name={activeHistory.status === 'completed' ? 'check' : 'history'} size={15} /></span><p><strong>{getConversationState(activeHistory.status)}</strong><small>{activeHistory.status === 'completed' ? 'A clinical interview summary is available.' : 'Your saved conversation transcript is shown below.'}</small></p></div>
-              {activeHistory.summary && <div className="dash-summary-card"><strong>Case summary · Not a diagnosis</strong><p>{activeHistory.summary}</p></div>}
+              {activeHistory.summary && <div className="dash-summary-card">
+                <strong>Case summary · Not a diagnosis</strong>
+                <div className="dash-summary-sections">
+                  {parseCaseSummary(activeHistory.summary).map(section => <section className="dash-summary-section" key={section.title}>
+                    <h3>{section.title}</h3>
+                    <p>{section.content}</p>
+                  </section>)}
+                </div>
+                {activeHistory.status === 'completed' && !previewMode && (() => {
+                  const savedPdf = uploads.find(item => item.caseSummaryConversationId === activeHistory.id)
+                  const isSaving = summaryPdfSavingIds.includes(activeHistory.id)
+                  if (savedPdf) return <p className="dash-summary-drive-status" role="status">PDF saved in Google Drive.</p>
+                  if (!driveAuth) return <button className="dash-summary-drive-action" onClick={() => setActiveView('gallery')}>Connect Google Drive to save PDF</button>
+                  return <button
+                    className="dash-summary-drive-action"
+                    disabled={isSaving}
+                    onClick={() => void saveSummaryPdfToDrive(activeHistory.id, activeHistory.summary, activeHistory.created_at)}
+                  >{isSaving ? 'Saving PDF to Google Drive…' : 'Save PDF to Google Drive'}</button>
+                })()}
+              </div>}
               <h3 className="dash-transcript-heading">Conversation</h3>
               {isHistoryLoading ? <p role="status">Loading conversation…</p> : <div className="dash-history-transcript">
-                {historyMessages.map(message => <article key={message.id} className={`dash-transcript-message ${message.role === 'patient' ? 'patient' : 'assistant'}`}>
+                {visibleHistoryMessages.map(message => <article key={message.id} className={`dash-transcript-message ${message.role === 'patient' ? 'patient' : 'assistant'}`}>
                   <small>{message.role === 'patient' ? 'You' : 'HomeoCliniQ assistant'} · {formatDate(message.created_at)}</small>
                   <p>{message.content}</p>
                 </article>)}
-                {!historyMessages.length && <p className="dash-empty-state">No saved messages in this conversation.</p>}
+                {!visibleHistoryMessages.length && <p className="dash-empty-state">No saved messages in this conversation.</p>}
               </div>}
             </> : <p className="dash-empty-state">Select a conversation to view its saved transcript and summary.</p>}
           </div>

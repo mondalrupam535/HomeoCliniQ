@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import {
   getLiveReplyText,
   getQuestionDisplayText,
-  getQuestionSuggestions
+  getQuestionSuggestions,
+  isRawCompletionSummaryMessage
 } from '../src/chatPresentation.js'
 
 test('moves pipe-separated answer choices out of the question into suggestion cards', () => {
@@ -38,4 +39,19 @@ test('shows a completion notice live while leaving the full summary available fo
 
   assert.equal(getLiveReplyText(reply), 'Interview complete. Your case summary is saved in Chat history.')
   assert.equal(reply.summary, 'Full case summary')
+})
+
+test('identifies legacy transcript rows that duplicate the structured case summary', () => {
+  assert.equal(isRawCompletionSummaryMessage({
+    role: 'assistant',
+    content: 'Interview complete. Case summary (not a diagnosis):\n\nFull summary'
+  }), true)
+  assert.equal(isRawCompletionSummaryMessage({
+    role: 'assistant',
+    content: 'Interview complete. Your case summary is saved in Chat history.'
+  }), false)
+  assert.equal(isRawCompletionSummaryMessage({
+    role: 'patient',
+    content: 'Interview complete. Case summary (not a diagnosis):'
+  }), false)
 })

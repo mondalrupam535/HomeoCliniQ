@@ -61,6 +61,12 @@ export function getLiveReplyText(reply) {
     : reply.text
 }
 
+export function isRawCompletionSummaryMessage(message) {
+  return message.role === 'assistant'
+    && typeof message.content === 'string'
+    && message.content.startsWith('Interview complete. Case summary (not a diagnosis):')
+}
+
 function uniqueSuggestions(choices) {
   const normalized = choices
     .map(choice => choice.trim().replace(/[?.]\s*$/, '').replace(/^(?:it|the problem|the symptom)\s+/i, ''))

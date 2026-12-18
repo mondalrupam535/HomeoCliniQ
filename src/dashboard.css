@@ -1820,6 +1820,39 @@ a.dash-profile:focus-visible {
   line-height: 1.5;
 }
 
+.dash-summary-sections {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.dash-summary-section {
+  padding: 9px 10px;
+  border-left: 2px solid #a8cfc0;
+  border-radius: 7px;
+  background: #ffffffb8;
+}
+
+.dash-summary-section h3 {
+  margin: 0 0 5px;
+  color: #426c66;
+  font-size: .68rem;
+}
+
+.dash-summary-section p {
+  margin: 0;
+  color: #687e7b;
+  font-size: .66rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.dash-summary-card .dash-summary-drive-status {
+  margin: 10px 0 0;
+  color: #408276;
+  font-weight: 650;
+}
+
 .dash-summary-card button {
   display: flex;
   align-items: center;
@@ -1830,6 +1863,17 @@ a.dash-profile:focus-visible {
   color: #3c8b82;
   font-size: .68rem;
   font-weight: 650;
+}
+
+.dash-summary-card .dash-summary-drive-action {
+  margin-top: 8px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.dash-summary-card button:disabled {
+  opacity: .65;
+  cursor: wait;
 }
 
 .dash-primary-button {
