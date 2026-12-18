@@ -165,6 +165,7 @@ export async function listGoogleDriveFiles(accessToken, folderId) {
 }
 
 export async function uploadGoogleDriveFile(accessToken, folderId, file) {
+  const mimeType = file.type || 'application/octet-stream'
   let sessionResponse
   try {
     sessionResponse = await fetch(`${driveUploadApiUrl}/files?uploadType=resumable&fields=id,name,mimeType,size,createdTime`, {
@@ -172,12 +173,12 @@ export async function uploadGoogleDriveFile(accessToken, folderId, file) {
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': file.type,
+        'X-Upload-Content-Type': mimeType,
         'X-Upload-Content-Length': String(file.size)
       },
       body: JSON.stringify({
         name: file.name,
-        mimeType: file.type,
+        mimeType,
         parents: [folderId]
       })
     })
@@ -193,7 +194,7 @@ export async function uploadGoogleDriveFile(accessToken, folderId, file) {
   try {
     uploadResponse = await fetch(uploadUrl, {
       method: 'PUT',
-      headers: { 'Content-Type': file.type },
+      headers: { 'Content-Type': mimeType },
       body: file
     })
   } catch (error) {

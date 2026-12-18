@@ -17,11 +17,23 @@ import {
 } from './googleDrive.js'
 
 const galleryBucket = 'patient-gallery'
-const allowedFileTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'])
 const maxUploadBytes = 50 * 1024 * 1024
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function getGalleryFileType(mimeType = '', fileName = '') {
+  const normalizedMimeType = String(mimeType || '').toLowerCase()
+  if (normalizedMimeType.startsWith('image/')) return 'image'
+  if (normalizedMimeType === 'application/pdf' || /\.pdf$/i.test(fileName)) return 'pdf'
+  return 'other'
+}
+
+function getGalleryFileTypeLabel(type) {
+  if (type === 'image') return 'Image'
+  if (type === 'pdf') return 'PDF'
+  return 'File'
 }
 
 function getConversationState(status) {
@@ -50,12 +62,12 @@ async function loadGalleryItems(userId) {
     const { data: signedFile, error: signedUrlError } = await supabase
       .storage.from(galleryBucket).createSignedUrl(item.storage_path, 3600)
     if (signedUrlError) throw signedUrlError
-    const isImage = item.mime_type.startsWith('image/')
+    const type = getGalleryFileType(item.mime_type, item.file_name)
     return {
       id: item.id,
       title: item.file_name,
-      detail: `Your upload · ${isImage ? 'Image' : 'PDF'}`,
-      type: isImage ? 'image' : 'document',
+      detail: `Your upload · ${getGalleryFileTypeLabel(type)}`,
+      type,
       date: formatDate(item.created_at),
       src: signedFile.signedUrl,
       storagePath: item.storage_path,
@@ -66,12 +78,12 @@ async function loadGalleryItems(userId) {
 }
 
 function mapGoogleDriveFile(file) {
-  const isImage = file.mimeType.startsWith('image/')
+  const type = getGalleryFileType(file.mimeType, file.name)
   return {
     id: file.id,
     title: file.name,
-    detail: `Your Google Drive · ${isImage ? 'Image' : 'PDF'}`,
-    type: isImage ? 'image' : 'document',
+    detail: `Your Google Drive · ${getGalleryFileTypeLabel(type)}`,
+    type,
     date: formatDate(file.createdTime || new Date().toISOString()),
     src: '',
     storageProvider: 'google_drive',
@@ -85,11 +97,18 @@ const doctors = [
   { id: 3, name: 'Dr. Mira Sen', specialty: 'General physician', location: 'Howrah · Clinic visits' }
 ]
 
+const galleryFolders = [
+  { id: 'image', label: 'Images', description: 'Photos and scanned images' },
+  { id: 'pdf', label: 'PDFs', description: 'Reports, prescriptions, and forms' },
+  { id: 'other', label: 'Other files', description: 'Documents and other formats' }
+]
+
 const icons = {
   home: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   chat: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></>,
   files: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></>,
   history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2M4 5v4h4" /></>,
+  folder: <><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /><path d="M3 9h18" /></>,
   doctor: <><path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" /></>,
   search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4 4" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
@@ -236,7 +255,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [patientProfile, setPatientProfile] = useState(previewMode
     ? { name: 'Demo Patient', age: '', gender: 'prefer-not-to-say' }
     : null)
-  const [galleryFilter, setGalleryFilter] = useState('All files')
+  const [selectedGalleryFolder, setSelectedGalleryFolder] = useState('')
   const [uploads, setUploads] = useState([])
   const [selectedDoctor, setSelectedDoctor] = useState(doctors[0])
   const [search, setSearch] = useState('')
@@ -752,9 +771,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setNotice('File uploads are unavailable in read-only preview mode.')
       return
     }
-    const invalidFiles = files.filter(file => !allowedFileTypes.has(file.type) || file.size <= 0 || file.size > maxUploadBytes)
+    const invalidFiles = files.filter(file => file.size <= 0 || file.size > maxUploadBytes)
     if (invalidFiles.length) {
-      setNotice('Only JPEG, PNG, WebP, GIF, or PDF files up to 50 MB each can be uploaded.')
+      setNotice('Files must be 50 MB or smaller.')
       return
     }
     const accessToken = getDriveAccessToken()
@@ -779,7 +798,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         failedFiles.push(`${file.name}: ${error.message}`)
       }
     }
-    if (uploadedItems.length) setUploads(current => [...uploadedItems, ...current])
+    if (uploadedItems.length) {
+      setUploads(current => [...uploadedItems, ...current])
+      setSelectedGalleryFolder('')
+    }
     setNotice(failedFiles.length
       ? `Some files could not be fully saved: ${failedFiles.join('; ')}`
       : `${uploadedItems.length} file${uploadedItems.length === 1 ? '' : 's'} saved to your Google Drive gallery.${activeView === 'chat' ? ' The clinical API does not receive file attachments.' : ''}`)
@@ -903,8 +925,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const filteredDoctors = doctors.filter(doctor =>
     `${doctor.name} ${doctor.specialty} ${doctor.location}`.toLowerCase().includes(search.toLowerCase())
   )
-  const visibleUploads = uploads.filter(item => galleryFilter === 'All files' ||
-    (galleryFilter === 'Prescriptions' ? /prescription/i.test(item.title) : !/prescription/i.test(item.title)))
+  const visibleUploads = uploads.filter(item => item.type === selectedGalleryFolder)
+  const activeGalleryFolder = galleryFolders.find(folder => folder.id === selectedGalleryFolder)
   const patientName = patientProfile?.name || authUser?.user_metadata?.full_name || authUser?.email || 'Patient'
   const patientInitials = patientName.split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'P'
   const latestConversation = chatHistory[0]
@@ -1032,7 +1054,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               <textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); addMessage() } }} rows="2" placeholder={previewMode ? 'Read-only preview' : sessionStatus === 'active' ? 'Type your answer...' : 'Type anything to start...'} aria-label={sessionStatus === 'active' ? 'Answer the clinical intake question' : 'Type a message to start the chat'} disabled={previewMode || isLoading || ['connecting', 'requires_clinician', 'completed'].includes(sessionStatus)} />
               <div className="dash-composer-bottom">
                 <div className="dash-composer-tools">
-                  <input ref={fileInputRef} className="dash-file-input" type="file" accept="image/*,.pdf,application/pdf" multiple onChange={handleUpload} aria-label="Attach prescriptions or images" disabled={previewMode} />
+                  <input ref={fileInputRef} className="dash-file-input" type="file" accept="*/*" multiple onChange={handleUpload} aria-label="Attach health files" disabled={previewMode} />
                   <button type="button" onClick={() => {
                     if (previewMode) {
                       setNotice('File uploads are unavailable in read-only preview mode.')
@@ -1059,7 +1081,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         </div>}
 
         {activeView === 'gallery' && <div className="dash-gallery-view dash-reveal">
-          <div className="dash-section-toolbar"><div><strong>{visibleUploads.length} files</strong><span>{previewMode ? ' · No account files loaded' : ' · In your Google Drive or existing private gallery'}</span></div><button className="dash-outline-button" disabled={previewMode} onClick={openGalleryFilePicker}><Icon name="plus" size={16} /> Add files</button></div>
+          <div className="dash-section-toolbar"><div><strong>{uploads.length} files</strong><span>{previewMode ? ' · No account files loaded' : ' · In your Google Drive or existing private gallery'}</span></div><button className="dash-outline-button" disabled={previewMode} onClick={openGalleryFilePicker}><Icon name="plus" size={16} /> Add files</button></div>
           <div className="dash-drive-connection">
             <div>
               <strong>{previewMode ? 'Google Drive unavailable in preview' : driveAuth ? 'Google Drive connected' : 'Save new files to your own Google Drive'}</strong>
@@ -1078,15 +1100,31 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               onClick={() => driveAuth ? disconnectGoogleDrive() : void connectGoogleDrive()}
             >{previewMode ? 'Unavailable in preview' : isDriveConnecting ? 'Connecting…' : driveAuth ? 'Disconnect' : isGoogleDriveConfigured ? 'Connect Google Drive' : 'Set up Google Drive'}</button>
           </div>
-          <div className="dash-filter-row">{['All files', 'Prescriptions', 'Reports & images'].map(filter => <button key={filter} className={galleryFilter === filter ? 'selected' : ''} aria-pressed={galleryFilter === filter} onClick={() => setGalleryFilter(filter)}>{filter}</button>)}</div>
-          <div className="dash-gallery-grid">{visibleUploads.map(item => <button className="dash-upload-card dash-scroll-reveal" key={item.id} onClick={() => void openGalleryItem(item)}>
-            <span className={`dash-upload-preview ${item.type}`}>{item.src ? <img src={item.src} alt="" /> : <span className="dash-paper-preview"><i /><i /><i /><b>{item.type === 'image' ? 'IMG' : 'PDF'}</b></span>}<span className="dash-file-type">{item.type === 'image' ? 'IMG' : 'PDF'}</span></span>
-            <span className="dash-upload-meta"><strong data-preserve-text>{item.title}</strong><small data-preserve-text>{item.detail}</small><small data-preserve-text>{item.date}</small></span>
-          </button>)}</div>
-          {!visibleUploads.length && <p className="dash-empty-state">{previewMode
-            ? 'Patient files are not loaded in this read-only preview.'
-            : 'Your health gallery is empty. Add a prescription, report, or image to get started.'}</p>}
-          <input ref={galleryFileInputRef} className="dash-file-input" type="file" accept="image/*,.pdf,application/pdf" multiple onChange={handleUpload} aria-label="Upload health files" disabled={previewMode} />
+          {selectedGalleryFolder
+            ? <>
+              <div className="dash-folder-view-header">
+                <button className="dash-folder-back" type="button" onClick={() => setSelectedGalleryFolder('')}>← All folders</button>
+                <div><h2>{activeGalleryFolder?.label}</h2><p>{activeGalleryFolder?.description}</p></div>
+                <span>{visibleUploads.length} {visibleUploads.length === 1 ? 'file' : 'files'}</span>
+              </div>
+              <div className="dash-gallery-grid">{visibleUploads.map(item => <button className="dash-upload-card dash-scroll-reveal" key={`${item.storageProvider}-${item.id}`} onClick={() => void openGalleryItem(item)}>
+                <span className={`dash-upload-preview ${item.type}`}>{item.src && item.type === 'image' ? <img src={item.src} alt="" /> : <span className="dash-paper-preview"><i /><i /><i /><b>{item.type === 'image' ? 'IMG' : item.type === 'pdf' ? 'PDF' : 'FILE'}</b></span>}<span className="dash-file-type">{item.type === 'image' ? 'IMG' : item.type === 'pdf' ? 'PDF' : 'FILE'}</span></span>
+                <span className="dash-upload-meta"><strong data-preserve-text>{item.title}</strong><small data-preserve-text>{item.detail}</small><small data-preserve-text>{item.date}</small></span>
+              </button>)}</div>
+              {!visibleUploads.length && <p className="dash-empty-state">{previewMode
+                ? 'Patient files are not loaded in this read-only preview.'
+                : `No ${activeGalleryFolder?.label.toLowerCase()} yet. Add files to see them here.`}</p>}
+            </>
+            : <div className="dash-folder-grid">{galleryFolders.map(folder => {
+              const count = uploads.filter(item => item.type === folder.id).length
+              return <button className={`dash-folder-card dash-folder-${folder.id} dash-scroll-reveal`} type="button" key={folder.id} onClick={() => setSelectedGalleryFolder(folder.id)}>
+                <span className="dash-folder-icon"><Icon name="folder" size={23} /></span>
+                <span className="dash-folder-copy"><strong>{folder.label}</strong><small>{folder.description}</small></span>
+                <span className="dash-folder-count">{count}</span>
+                <Icon name="arrow" size={15} />
+              </button>
+            })}</div>}
+          <input ref={galleryFileInputRef} className="dash-file-input" type="file" accept="*/*" multiple onChange={handleUpload} aria-label="Upload health files" disabled={previewMode} />
           <div className="dash-gallery-tip"><Icon name="files" size={19} /><p><strong>Keep everything together</strong><span>{previewMode
             ? 'This preview does not load or change patient files.'
             : 'New uploads are saved to the connected Google Drive. Existing Supabase gallery files remain available.'}</span></p><button onClick={() => setActiveView('chat')}>Go to chat <Icon name="arrow" size={15} /></button></div>
@@ -1156,7 +1194,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     {selectedUpload && <div className="dash-modal-backdrop" role="presentation" onClick={closeGalleryPreview}>
       <div className="dash-upload-modal" role="dialog" aria-modal="true" aria-labelledby="dash-modal-title" onClick={event => event.stopPropagation()}>
         <button className="dash-modal-close" onClick={closeGalleryPreview} aria-label="Close preview"><Icon name="close" /></button>
-        {selectedUpload.src && selectedUpload.type === 'image' ? <img className="dash-modal-image" src={selectedUpload.src} alt="" /> : selectedUpload.src ? <iframe className="dash-modal-pdf" src={selectedUpload.src} title={`Preview of ${selectedUpload.title}`} data-preserve-text /> : <div className="dash-modal-document"><Icon name="files" size={34} /><span>File preview unavailable</span><small>Try closing and reopening this item.</small></div>}
+        {selectedUpload.src && selectedUpload.type === 'image'
+          ? <img className="dash-modal-image" src={selectedUpload.src} alt="" />
+          : selectedUpload.src && selectedUpload.type === 'pdf'
+            ? <iframe className="dash-modal-pdf" src={selectedUpload.src} title={`Preview of ${selectedUpload.title}`} data-preserve-text />
+            : <div className="dash-modal-document"><Icon name="files" size={34} /><span>{selectedUpload.type === 'other' ? 'File ready' : 'File preview unavailable'}</span>{selectedUpload.src ? <a className="dash-modal-download" href={selectedUpload.src} download={selectedUpload.title}>Download file</a> : <small>Try closing and reopening this item.</small>}</div>}
         <p className="dash-eyebrow">HEALTH GALLERY · <span data-preserve-text>{selectedUpload.date}</span></p><h2 id="dash-modal-title" data-preserve-text>{selectedUpload.title}</h2><p data-preserve-text>{selectedUpload.detail}</p>
         <span className="dash-modal-preview-note">{selectedUpload.storageProvider === 'google_drive' ? 'Stored in your Google Drive. This app does not share gallery files with a doctor.' : 'Stored in your private account. This app does not share gallery files with a doctor.'}</span>
         <button className="dash-delete-button" type="button" disabled={isDeletingUpload} onClick={() => void deleteGalleryItem()}>{isDeletingUpload ? 'Deleting…' : 'Delete file'}</button>
