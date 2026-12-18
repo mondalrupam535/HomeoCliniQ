@@ -43,8 +43,8 @@ export default function PrivacyPolicyPage() {
           <code>drive.file</code> permission. It uses this access for the app’s Drive gallery,
           including creating its folder and listing, uploading, viewing, or deleting files there.
           Drive files are not sent to the clinical API. To keep the connection across page
-          refreshes, the access token is temporarily stored in this browser tab's session storage
-          until it expires or you disconnect or sign out. It is not stored on HomeoCliniQ servers.
+          refreshes, the access token is temporarily stored in this browser's local storage until
+          it expires or you disconnect or sign out. It is not stored on HomeoCliniQ servers.
         </p>
 
         <h2>How information is used and shared</h2>

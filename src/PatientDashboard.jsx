@@ -109,7 +109,7 @@ function getDriveSessionStorageKey(userId) {
 
 function saveDriveSession(userId, session) {
   try {
-    window.sessionStorage.setItem(getDriveSessionStorageKey(userId), JSON.stringify(session))
+    window.localStorage.setItem(getDriveSessionStorageKey(userId), JSON.stringify(session))
     return null
   } catch (error) {
     return error
@@ -119,7 +119,7 @@ function saveDriveSession(userId, session) {
 function clearDriveSession(userId) {
   if (!userId) return null
   try {
-    window.sessionStorage.removeItem(getDriveSessionStorageKey(userId))
+    window.localStorage.removeItem(getDriveSessionStorageKey(userId))
     return null
   } catch (error) {
     return error
@@ -344,9 +344,17 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     if (previewMode || !isGoogleDriveConfigured || !authUser?.id) return
 
     const userId = authUser.id
+    const storageKey = getDriveSessionStorageKey(userId)
     let storedSession
     try {
-      storedSession = window.sessionStorage.getItem(getDriveSessionStorageKey(userId))
+      storedSession = window.localStorage.getItem(storageKey)
+      if (!storedSession) {
+        storedSession = window.sessionStorage.getItem(storageKey)
+        if (storedSession) {
+          window.localStorage.setItem(storageKey, storedSession)
+          window.sessionStorage.removeItem(storageKey)
+        }
+      }
       if (!storedSession) return
     } catch (error) {
       setNotice(`Could not read the saved Google Drive session: ${error.message}`)
@@ -831,7 +839,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       ])
       setNotice(storageError
         ? `Google Drive connected, but this browser could not save the session for page refresh: ${storageError.message}`
-        : 'Google Drive connected. Your connection will be restored after a page refresh.')
+        : 'Google Drive connected. Your connection will be restored after a refresh until the access token expires.')
     } catch (error) {
       setDriveAuth(null)
       setDriveFolderId('')
@@ -1195,7 +1203,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               <span>{previewMode
                 ? 'Connect a patient account to manage its Google Drive files.'
                 : driveAuth
-                  ? 'Connected in this browser session. Refreshing the page will not disconnect Drive.'
+                  ? 'Connected in this browser. Refreshing the page will not disconnect Drive while your access token is valid.'
                 : isGoogleDriveConfigured
                   ? 'Connect your Google account to upload and view Drive files.'
                   : 'Google Drive setup is incomplete. Add VITE_GOOGLE_CLIENT_ID to .env.local and restart the frontend.'}</span>
