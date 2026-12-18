@@ -121,3 +121,15 @@ form button{border:0;border-radius:99px;padding:8px 18px;background:#fff;color:v
 @media(max-width:900px){.links{display:none}.about,.why,.grid,footer{grid-template-columns:1fr}.guide-space{min-height:clamp(180px,48vw,300px)}.guide-copy{min-height:220px}}
 @media(max-width:700px){.differentiator-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal>*{opacity:1;transform:none}.differentiator-card:hover{transform:none}}
+.privacy-page{max-width:980px;margin:0 auto;padding:24px 3vw 72px}
+.privacy-header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 0 34px;border-bottom:1px solid #e3eef1}
+.privacy-brand{color:var(--deep);font-size:1.15rem;font-weight:600}
+.privacy-header>a:last-child{color:var(--teal);font-weight:600}
+.privacy-content{max-width:760px;margin:54px auto 0}
+.privacy-eyebrow{color:var(--teal);font-size:.8rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.privacy-content h1{color:var(--deep);font-size:clamp(2.2rem,5vw,3.5rem);margin:10px 0}
+.privacy-updated{margin-bottom:26px;color:#718087;font-size:.9rem}
+.privacy-content h2{margin:34px 0 12px;font-size:1.35rem}
+.privacy-content p{margin:0 0 16px;line-height:1.75}
+.privacy-content a{color:var(--deep);text-decoration:underline;text-underline-offset:3px}
+.privacy-content code{padding:2px 5px;border-radius:4px;background:var(--mist);font-size:.9em}

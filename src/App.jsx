@@ -6,6 +6,7 @@ import AuthPage from './AuthPage.jsx'
 import OnboardingPage from './OnboardingPage.jsx'
 import PatientDashboard from './PatientDashboard.jsx'
 import DoctorDashboard from './DoctorDashboard.jsx'
+import PrivacyPolicyPage from './PrivacyPolicyPage.jsx'
 import { LocalizedTree } from './localization.jsx'
 
 // Free Unsplash photos. Replace any ID, or use '/photos/your.jpg'
@@ -72,6 +73,7 @@ export default function App() {
     const previewMode = new URLSearchParams(window.location.search).get('preview') === '1'
     return <PatientDashboard previewMode={previewMode} locale={lang} onLocaleChange={changeLanguage} />
   }
+  if (authPath === '/privacy') return <PrivacyPolicyPage />
   if (authPath === '/doctor-dashboard') return <DoctorDashboard locale={lang} onLocaleChange={changeLanguage} />
   if (authPath === '/onboarding') {
     const role = new URLSearchParams(window.location.search).get('role')
@@ -177,7 +179,7 @@ export default function App() {
         <form onSubmit={e => { e.preventDefault(); setNote(true) }}><input type="email" required placeholder={x.email} aria-label={x.email} /><button>{x.sub}</button></form>
         {note && <p role="status">{x.off}</p>}
       </div>
-      <div>{ids.map((id, i) => <a key={id} href={'#' + id}>{t.nav[i]}</a>)}</div>
+      <div>{ids.map((id, i) => <a key={id} href={'#' + id}>{t.nav[i]}</a>)}<a href="/privacy">Privacy Policy</a></div>
       <div><a href="/login?role=patient">{t.patient}</a><a href="/login?role=doctor">{t.doctor}</a></div>
       <address>hello@example.com<br />+91 00000 00000<br />© 2026 HomeoCliniQ</address>
     </footer>
