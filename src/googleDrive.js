@@ -47,6 +47,7 @@ export function requestGoogleDriveAccessToken() {
     const tokenClient = googleOAuth.initTokenClient({
       client_id: googleDriveClientId,
       scope: googleDriveScope,
+      prompt: 'select_account',
       callback: response => {
         if (response.error) {
           reject(new Error(response.error_description || `Google authorization failed: ${response.error}`))
