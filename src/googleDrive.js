@@ -2,6 +2,7 @@ const googleDriveClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
 const googleDriveScope = 'https://www.googleapis.com/auth/drive.file'
 const driveApiUrl = 'https://www.googleapis.com/drive/v3'
 const driveUploadApiUrl = 'https://www.googleapis.com/upload/drive/v3'
+const patientPropertyKey = 'homeocliniq_patient'
 
 let googleIdentityScriptPromise
 
@@ -139,13 +140,13 @@ export async function getOrCreateGoogleDriveFolder(accessToken) {
   return folder.id
 }
 
-export async function listGoogleDriveFiles(accessToken, folderId) {
+export async function listGoogleDriveFiles(accessToken, folderId, patientId) {
   const files = []
   let pageToken = ''
 
   do {
     const searchParams = new URLSearchParams({
-      q: `'${folderId}' in parents and trashed = false`,
+      q: `'${folderId}' in parents and trashed = false and appProperties has { key='${patientPropertyKey}' and value='${patientId}' }`,
       pageSize: '100',
       orderBy: 'createdTime desc',
       fields: 'nextPageToken,files(id,name,mimeType,size,createdTime)'
@@ -164,7 +165,7 @@ export async function listGoogleDriveFiles(accessToken, folderId) {
   return files
 }
 
-export async function uploadGoogleDriveFile(accessToken, folderId, file) {
+export async function uploadGoogleDriveFile(accessToken, folderId, file, patientId) {
   const mimeType = file.type || 'application/octet-stream'
   let sessionResponse
   try {
@@ -179,7 +180,8 @@ export async function uploadGoogleDriveFile(accessToken, folderId, file) {
       body: JSON.stringify({
         name: file.name,
         mimeType,
-        parents: [folderId]
+        parents: [folderId],
+        appProperties: { [patientPropertyKey]: patientId }
       })
     })
   } catch (error) {

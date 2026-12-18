@@ -6,7 +6,6 @@ import './dashboard.css'
 import { LocalePicker, LocalizedTree, localizeValue } from './localization.jsx'
 import { supabase } from './supabase.js'
 import {
-  deleteGoogleDriveFile,
   downloadGoogleDriveFile,
   getOrCreateGoogleDriveFolder,
   isGoogleDriveConfigured,
@@ -288,7 +287,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [activeHistory, setActiveHistory] = useState(null)
   const [historyMessages, setHistoryMessages] = useState([])
   const [isHistoryLoading, setIsHistoryLoading] = useState(false)
-  const [isDeletingUpload, setIsDeletingUpload] = useState(false)
   const [driveAuth, setDriveAuth] = useState(null)
   const [driveFolderId, setDriveFolderId] = useState('')
   const [isGoogleIdentityReady, setIsGoogleIdentityReady] = useState(false)
@@ -301,7 +299,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const requestControllerRef = useRef(null)
   const mountedRef = useRef(false)
   const fileInputRef = useRef(null)
-  const galleryFileInputRef = useRef(null)
   const drivePreviewObjectUrlRef = useRef('')
 
   useEffect(() => {
@@ -390,7 +387,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     let active = true
     setDriveAuth({ accessToken: savedSession.accessToken, expiresAt: savedSession.expiresAt })
     setDriveFolderId(savedSession.folderId)
-    void listGoogleDriveFiles(savedSession.accessToken, savedSession.folderId)
+    void listGoogleDriveFiles(savedSession.accessToken, savedSession.folderId, userId)
       .then(driveFiles => {
         if (!active) return
         setUploads(current => [
@@ -723,7 +720,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     }), { threshold: 0.1 })
     document.querySelectorAll('.dash-scroll-reveal').forEach(element => observer.observe(element))
     return () => observer.disconnect()
-  }, [activeView])
+  }, [activeView, selectedGalleryFolder])
 
   const addMessage = async () => {
     if (previewMode) {
@@ -829,7 +826,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       const { accessToken, expiresIn } = await requestGoogleDriveAccessToken()
       const expiresAt = Date.now() + expiresIn * 1000
       const folderId = await getOrCreateGoogleDriveFolder(accessToken)
-      const driveFiles = await listGoogleDriveFiles(accessToken, folderId)
+      const driveFiles = await listGoogleDriveFiles(accessToken, folderId, authUser.id)
       const storageError = saveDriveSession(authUser?.id, { accessToken, expiresAt, folderId })
       setDriveAuth({ accessToken, expiresAt })
       setDriveFolderId(folderId)
@@ -858,18 +855,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     setDriveAuth(null)
     setDriveFolderId('')
     setNotice('Google Drive disconnected for this session. Your files remain in your Google Drive.')
-  }
-
-  const openGalleryFilePicker = () => {
-    if (previewMode) {
-      setNotice('File uploads are unavailable in read-only preview mode.')
-      return
-    }
-    if (!getDriveAccessToken()) {
-      setNotice('Connect Google Drive before adding files. Use the Connect Google Drive button in your gallery.')
-      return
-    }
-    galleryFileInputRef.current?.click()
   }
 
   const handleUpload = async event => {
@@ -902,7 +887,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
           folderId = await getOrCreateGoogleDriveFolder(accessToken)
           setDriveFolderId(folderId)
         }
-        const uploadedFile = await uploadGoogleDriveFile(accessToken, folderId, file)
+        const uploadedFile = await uploadGoogleDriveFile(accessToken, folderId, file, authUser.id)
         uploadedItems.push(mapGoogleDriveFile(uploadedFile))
       } catch (error) {
         failedFiles.push(`${file.name}: ${error.message}`)
@@ -915,36 +900,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     setNotice(failedFiles.length
       ? `Some files could not be fully saved: ${failedFiles.join('; ')}`
       : `${uploadedItems.length} file${uploadedItems.length === 1 ? '' : 's'} saved to your Google Drive gallery.${activeView === 'chat' ? ' The clinical API does not receive file attachments.' : ''}`)
-  }
-
-  const deleteGalleryItem = async () => {
-    if (previewMode) {
-      setNotice('File changes are unavailable in read-only preview mode.')
-      return
-    }
-    if (!selectedUpload || !window.confirm(`Delete "${selectedUpload.title}" from your health gallery?`)) return
-    setIsDeletingUpload(true)
-    setNotice('')
-    try {
-      if (selectedUpload.storageProvider === 'google_drive') {
-        const accessToken = getDriveAccessToken()
-        if (!accessToken) throw new Error('Reconnect Google Drive before deleting this file.')
-        await deleteGoogleDriveFile(accessToken, selectedUpload.driveFileId)
-      } else {
-        const { error: storageError } = await supabase.storage.from(galleryBucket).remove([selectedUpload.storagePath])
-        if (storageError) throw storageError
-        const { error: rowError } = await supabase.from('gallery_items').delete()
-          .eq('id', selectedUpload.id).eq('user_id', authUser.id).select('id').single()
-        if (rowError) throw rowError
-      }
-      setUploads(current => current.filter(item => item.id !== selectedUpload.id))
-      closeGalleryPreview()
-      setNotice('File deleted from your health gallery.')
-    } catch (error) {
-      setNotice(`Could not delete this file: ${error.message}`)
-    } finally {
-      setIsDeletingUpload(false)
-    }
   }
 
   const openGalleryItem = async item => {
@@ -1196,7 +1151,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         </div>}
 
         {activeView === 'gallery' && <div className="dash-gallery-view dash-reveal">
-          <div className="dash-section-toolbar"><div><strong>{uploads.length} files</strong><span>{previewMode ? ' · No account files loaded' : ' · In your Google Drive or existing private gallery'}</span></div><button className="dash-outline-button" disabled={previewMode} onClick={openGalleryFilePicker}><Icon name="plus" size={16} /> Add files</button></div>
+          <div className="dash-section-toolbar"><div><strong>{uploads.length} files</strong><span>{previewMode ? ' · No account files loaded' : ' · Uploaded through your chat or already in your private gallery'}</span></div></div>
           <div className="dash-drive-connection">
             <div>
               <strong>{previewMode ? 'Google Drive unavailable in preview' : driveAuth ? 'Google Drive connected' : 'Save new files to your own Google Drive'}</strong>
@@ -1205,7 +1160,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
                 : driveAuth
                   ? 'Connected in this browser. Refreshing the page will not disconnect Drive while your access token is valid.'
                 : isGoogleDriveConfigured
-                  ? 'Connect your Google account to upload and view Drive files.'
+                  ? 'Connect your Google account to view files uploaded through your chat.'
                   : 'Google Drive setup is incomplete. Add VITE_GOOGLE_CLIENT_ID to .env.local and restart the frontend.'}</span>
             </div>
             <button
@@ -1228,7 +1183,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               </button>)}</div>
               {!visibleUploads.length && <p className="dash-empty-state">{previewMode
                 ? 'Patient files are not loaded in this read-only preview.'
-                : `No ${activeGalleryFolder?.label.toLowerCase()} yet. Add files to see them here.`}</p>}
+                : `No ${activeGalleryFolder?.label.toLowerCase()} yet. Upload files using the chat paperclip to see them here.`}</p>}
             </>
             : <div className="dash-folder-grid">{galleryFolders.map(folder => {
               const count = uploads.filter(item => item.type === folder.id).length
@@ -1239,10 +1194,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
                 <Icon name="arrow" size={15} />
               </button>
             })}</div>}
-          <input ref={galleryFileInputRef} className="dash-file-input" type="file" accept="*/*" multiple onChange={handleUpload} aria-label="Upload health files" disabled={previewMode} />
           <div className="dash-gallery-tip"><Icon name="files" size={19} /><p><strong>Keep everything together</strong><span>{previewMode
             ? 'This preview does not load or change patient files.'
-            : 'New uploads are saved to the connected Google Drive. Existing Supabase gallery files remain available.'}</span></p><button onClick={() => setActiveView('chat')}>Go to chat <Icon name="arrow" size={15} /></button></div>
+            : 'This gallery is view-only. Upload files through the chat paperclip; only your app uploads appear here.'}</span></p><button onClick={() => setActiveView('chat')}>Go to chat <Icon name="arrow" size={15} /></button></div>
         </div>}
 
         {activeView === 'history' && <div className="dash-history-view dash-reveal">
@@ -1316,7 +1270,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             : <div className="dash-modal-document"><Icon name="files" size={34} /><span>{selectedUpload.type === 'other' ? 'File ready' : 'File preview unavailable'}</span>{selectedUpload.src ? <a className="dash-modal-download" href={selectedUpload.src} download={selectedUpload.title}>Download file</a> : <small>Try closing and reopening this item.</small>}</div>}
         <p className="dash-eyebrow">HEALTH GALLERY · <span data-preserve-text>{selectedUpload.date}</span></p><h2 id="dash-modal-title" data-preserve-text>{selectedUpload.title}</h2><p data-preserve-text>{selectedUpload.detail}</p>
         <span className="dash-modal-preview-note">{selectedUpload.storageProvider === 'google_drive' ? 'Stored in your Google Drive. This app does not share gallery files with a doctor.' : 'Stored in your private account. This app does not share gallery files with a doctor.'}</span>
-        <button className="dash-delete-button" type="button" disabled={isDeletingUpload} onClick={() => void deleteGalleryItem()}>{isDeletingUpload ? 'Deleting…' : 'Delete file'}</button>
       </div>
     </div>}
   </div></LocalizedTree>
