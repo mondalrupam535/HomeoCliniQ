@@ -817,6 +817,28 @@ a.dash-profile:focus-visible {
   animation-delay: .3s;
 }
 
+.dash-response-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 24px;
+  color: #63817a;
+  font-size: .73rem;
+}
+
+.dash-response-progress-ring {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #d9eae3;
+  border-top-color: #398f8e;
+  border-radius: 50%;
+  animation: dash-response-spin .8s linear infinite;
+}
+
+@keyframes dash-response-spin {
+  to { transform: rotate(360deg); }
+}
+
 @keyframes dash-typing-dot {
   0%, 60%, 100% { opacity: .45; transform: translateY(0); }
   30% { opacity: 1; transform: translateY(-4px); }

@@ -5,6 +5,7 @@ import clinicImage from './dashboard-clinic.jpg'
 import './dashboard.css'
 import { LocalePicker, LocalizedTree, localizeValue } from './localization.jsx'
 import { supabase } from './supabase.js'
+import { getLiveReplyText, getQuestionDisplayText, getQuestionSuggestions } from './chatPresentation.js'
 import {
   downloadGoogleDriveFile,
   getOrCreateGoogleDriveFolder,
@@ -206,7 +207,7 @@ async function requestClinicalApi(path, options) {
 function getInterviewReply(result) {
   if (result.status === 'active' && typeof result.question?.text === 'string' && result.question.text.trim()) {
     return {
-      text: result.question.text,
+      text: getQuestionDisplayText(result.question),
       questionId: result.question.question_id,
       suggestions: getQuestionSuggestions(result.question)
     }
@@ -218,55 +219,6 @@ function getInterviewReply(result) {
     return { text: `Interview complete. Case summary (not a diagnosis):\n\n${result.summary}`, summary: result.summary, suggestions: [] }
   }
   throw new Error('The clinical interview service returned no next question or completion message.')
-}
-
-function getQuestionSuggestions(question) {
-  const questionId = typeof question.question_id === 'string' ? question.question_id : ''
-  const text = typeof question.text === 'string' ? question.text : ''
-  if (/\b(emergency|urgent|immediate danger|safety)\b/i.test(text)) {
-    return ['Yes', 'No', 'Not sure']
-  }
-
-  const explicitChoices = text.match(/(?:such as|for example|including|e\.g\.|:|—)\s*(.+?)(?:[?.]|$)/i)?.[1]
-  if (explicitChoices) {
-    const choices = explicitChoices
-      .split(/,|\bor\b|\band\b/i)
-      .map(choice => choice.trim().replace(/^(?:a|an|the)\s+/i, ''))
-      .filter(choice => choice.length > 1 && choice.length < 36)
-    if (choices.length >= 2 && choices.length <= 6) return uniqueSuggestions(choices)
-  }
-
-  const suggestionsByQuestionId = {
-    intake_gender: ['Woman', 'Man', 'Non-binary', 'Prefer not to say'],
-    timeline_onset_pattern: ['Suddenly', 'Gradually', 'Not sure'],
-    timeline_course: ['Getting better', 'Getting worse', 'Staying about the same'],
-    timeline_frequency: ['All the time', 'It comes and goes'],
-    symptom_spread: ['Yes, it spreads', 'No, it stays here', 'Not sure'],
-    symptom_severity_change: ['Getting worse', 'Getting better', 'About the same', 'Not sure']
-  }
-  if (suggestionsByQuestionId[questionId]) return suggestionsByQuestionId[questionId]
-
-  if (questionId === 'symptom_location') {
-    return /\b(head|headache|migraine|temple)\b/i.test(text)
-      ? ['Temples', 'Forehead', 'Upper head', 'Back of the head', 'Around the eyes', 'Other area']
-      : ['Head', 'Chest', 'Abdomen', 'Back', 'Joints', 'Other area']
-  }
-
-  if (questionId === 'symptom_severity' || /\b(how severe|severity|how intense|how bad|how bothersome)\b/i.test(text)) {
-    return ['Mild', 'Moderate', 'Severe', 'Not sure']
-  }
-  if (/\b^(?:do|does|did|is|are|was|were|have|has|can|could|would)\b/i.test(text)) {
-    return ['Yes', 'No', 'Not sure']
-  }
-  return []
-}
-
-function uniqueSuggestions(choices) {
-  const normalized = choices
-    .map(choice => choice.trim().replace(/^(?:it|the problem|the symptom)\s+/i, ''))
-    .filter(Boolean)
-    .map(choice => choice[0].toUpperCase() + choice.slice(1))
-  return [...new Set(normalized)]
 }
 
 function getProfileAnswer(questionId, profile) {
@@ -678,7 +630,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       }
 
       setSessionStatus(result.status)
-      const firstMessage = { id: Date.now(), from: 'assistant', ...reply }
+      const firstMessage = { id: Date.now(), from: 'assistant', ...reply, text: getLiveReplyText(reply) }
       setMessages([firstMessage])
       await saveMessage(conversation.id, 'assistant', reply.text)
       await updateConversation(result.status, { summary: reply.summary })
@@ -786,7 +738,12 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       if (controller.signal.aborted || !mountedRef.current) return
       const reply = getInterviewReply(result)
       setSessionStatus(result.status)
-      setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', ...reply }])
+      setMessages(current => [...current, {
+        id: Date.now() + 1,
+        from: 'assistant',
+        ...reply,
+        text: getLiveReplyText(reply)
+      }])
       await saveMessage(conversationIdRef.current, 'assistant', reply.text)
       await updateConversation(result.status, {
         summary: reply.summary,
@@ -1139,9 +1096,12 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
                 </div>}
               </div>
             </div>)}
-            {isLoading && <div className="dash-message from-assistant dash-message-typing" role="status" aria-label="HomeoCliniQ assistant is typing">
+            {isLoading && <div className="dash-message from-assistant dash-message-typing" role="status" aria-label="Reviewing your answer and preparing the next question or case summary">
               <span className="dash-message-mark" aria-hidden="true"><img src="/photos/chatbot-logo.png" alt="" /></span>
-              <div className="dash-typing-indicator" aria-hidden="true"><span /><span /><span /></div>
+              <div className="dash-response-progress">
+                <span className="dash-response-progress-ring" aria-hidden="true" />
+                <span>Reviewing your answer…</span>
+              </div>
             </div>}
             <div ref={messageEndRef} />
           </div>}
