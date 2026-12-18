@@ -77,6 +77,26 @@ test('forwards an authenticated interview request with only the server API key',
   assert.deepEqual(JSON.parse(Buffer.from(calls[1].body).toString()), { homeopathic_mode: true })
 })
 
+test('proxies an authenticated health check to the clinical service root', async () => {
+  configureEnvironment()
+  const calls = []
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push({ url: String(input), headers: new Headers(init.headers) })
+    if (String(input).endsWith('/auth/v1/user')) return Response.json({ id: 'patient-1' })
+    return Response.json({ status: 'ok' })
+  }
+
+  const response = await clinicalProxy.fetch(new Request(
+    'https://homeo-clini-q.vercel.app/api/clinical?path=health',
+    { headers: { Authorization: 'Bearer test-access-token' } }
+  ))
+
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { status: 'ok' })
+  assert.equal(calls[1].url, 'https://clinical.example/health')
+  assert.equal(calls[1].headers.get('x-api-key'), 'test-clinical-key')
+})
+
 test('proxies response and session deletion routes', async () => {
   configureEnvironment()
   const calls = []

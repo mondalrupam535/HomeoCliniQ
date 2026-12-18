@@ -24,6 +24,8 @@ import {
 
 const galleryBucket = 'patient-gallery'
 const maxUploadBytes = 50 * 1024 * 1024
+const clinicalServiceIdleWindowMs = 12 * 60 * 1000
+const clinicalServiceStartupTimeoutMs = 120 * 1000
 
 function formatDate(value) {
   return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
@@ -157,6 +159,25 @@ function Icon({ name, size = 18 }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icons[name]}</svg>
 }
 
+function ClinicalStartupProgress({ percentage }) {
+  return <div className="dash-startup-progress" aria-live="polite">
+    <div className="dash-startup-progress-head">
+      <span>{percentage === 100 ? 'Service ready' : 'Starting clinical service'}</span>
+      <strong>{percentage}%</strong>
+    </div>
+    <div
+      className="dash-startup-progress-track"
+      role="progressbar"
+      aria-label="Estimated clinical service startup progress"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow={percentage}
+      aria-valuetext={`${percentage}% estimated`}
+    ><span style={{ width: `${percentage}%` }} /></div>
+    <small>Estimated progress while waiting for the service to respond.</small>
+  </div>
+}
+
 async function fetchClinicalApi(path, options = {}) {
   if (!supabase) {
     throw new Error('Sign in before starting a clinical interview.')
@@ -275,12 +296,14 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [driveFolderId, setDriveFolderId] = useState('')
   const [isGoogleIdentityReady, setIsGoogleIdentityReady] = useState(false)
   const [isDriveConnecting, setIsDriveConnecting] = useState(false)
+  const [startupProgress, setStartupProgress] = useState(null)
   const messageEndRef = useRef(null)
   const sessionIdRef = useRef('')
   const conversationIdRef = useRef('')
   const authUserRef = useRef(null)
   const requestInFlightRef = useRef(false)
   const requestControllerRef = useRef(null)
+  const clinicalServiceReadyAtRef = useRef(0)
   const summaryPdfSavingIdsRef = useRef(new Set())
   const mountedRef = useRef(false)
   const fileInputRef = useRef(null)
@@ -585,6 +608,81 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     }
   }
 
+  const waitForClinicalService = async signal => {
+    if (Date.now() - clinicalServiceReadyAtRef.current < clinicalServiceIdleWindowMs) return
+
+    const startedAt = Date.now()
+    const deadline = startedAt + clinicalServiceStartupTimeoutMs
+    const updateProgress = () => {
+      const elapsed = Date.now() - startedAt
+      setStartupProgress(Math.min(95, Math.floor((elapsed / clinicalServiceStartupTimeoutMs) * 95)))
+    }
+    setStartupProgress(0)
+    const progressTimer = window.setInterval(updateProgress, 1000)
+
+    try {
+      while (Date.now() < deadline) {
+        if (signal.aborted) throw signal.reason || new DOMException('The request was aborted.', 'AbortError')
+
+        const remaining = deadline - Date.now()
+        const probeController = new AbortController()
+        const abortProbe = () => probeController.abort()
+        signal.addEventListener('abort', abortProbe, { once: true })
+        const probeTimeout = window.setTimeout(abortProbe, Math.min(65000, remaining))
+        let response
+        try {
+          response = await fetchClinicalApi('/api/v1/health', {
+            method: 'GET',
+            signal: probeController.signal
+          })
+        } catch (error) {
+          if (signal.aborted) throw error
+          if (!probeController.signal.aborted && !(error instanceof TypeError)) throw error
+        } finally {
+          window.clearTimeout(probeTimeout)
+          signal.removeEventListener('abort', abortProbe)
+        }
+
+        if (response?.ok) {
+          await response.body?.cancel()
+          clinicalServiceReadyAtRef.current = Date.now()
+          setStartupProgress(100)
+          return
+        }
+
+        if (response && ![502, 503, 504].includes(response.status)) {
+          const body = await response.text()
+          let detail = ''
+          if (body) {
+            try {
+              const result = JSON.parse(body)
+              if (result && typeof result.detail === 'string') detail = result.detail
+            } catch (error) {
+              if (!(error instanceof SyntaxError)) throw error
+            }
+          }
+          throw new Error(detail || `Clinical service startup check failed (HTTP ${response.status}).`)
+        }
+
+        if (response?.status === 503) {
+          const body = await response.clone().text()
+          if (/not configured|could not verify your sign-in/i.test(body)) {
+            throw new Error('The clinical service is unavailable. Please try again later.')
+          }
+        }
+        await response?.body?.cancel()
+
+        if (Date.now() < deadline) {
+          await new Promise(resolve => window.setTimeout(resolve, Math.min(3000, deadline - Date.now())))
+        }
+      }
+
+      throw new Error('The clinical service is taking longer than expected to start. Please try again shortly.')
+    } finally {
+      window.clearInterval(progressTimer)
+    }
+  }
+
   const startInterview = async ({ deletePrevious = false } = {}) => {
     if (previewMode) {
       setNotice('Starting chats is unavailable in read-only preview mode.')
@@ -595,50 +693,54 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setNotice('Your patient profile is not available. Complete or reload profile setup before starting a chat.')
       return
     }
+    const previousSessionStatus = sessionStatus
     requestInFlightRef.current = true
     const controller = new AbortController()
     requestControllerRef.current = controller
     setIsLoading(true)
-    setMessages([])
-    setSessionStatus('connecting')
     setNotice('')
     let cleanupWarning = ''
-
-    if (deletePrevious && sessionIdRef.current) {
-      const previousSessionId = sessionIdRef.current
-      if (conversationIdRef.current && sessionStatus === 'active') {
-        try {
-          await updateConversation('interrupted')
-        } catch (error) {
-          setNotice(error.message)
-          requestInFlightRef.current = false
-          setIsLoading(false)
-          return
-        }
-      }
-      sessionIdRef.current = ''
-      setSessionId('')
-      try {
-        const response = await fetchClinicalApi(`/api/v1/sessions/${encodeURIComponent(previousSessionId)}`, {
-          method: 'DELETE'
-        })
-        if (!response.ok && response.status !== 404) {
-          throw new Error(`HTTP ${response.status}`)
-        }
-      } catch (error) {
-        cleanupWarning = `The previous interview could not be closed: ${error.message}`
-        console.warn('Could not close the previous clinical interview.', error)
-      }
-    }
-    if (deletePrevious) conversationIdRef.current = ''
+    let serviceReady = false
 
     try {
+      await waitForClinicalService(controller.signal)
+      serviceReady = true
+      setMessages([])
+      setSessionStatus('connecting')
+
+      if (deletePrevious && sessionIdRef.current) {
+        const previousSessionId = sessionIdRef.current
+        if (conversationIdRef.current && sessionStatus === 'active') {
+          try {
+            await updateConversation('interrupted')
+          } catch (error) {
+            setNotice(error.message)
+            return
+          }
+        }
+        sessionIdRef.current = ''
+        setSessionId('')
+        try {
+          const response = await fetchClinicalApi(`/api/v1/sessions/${encodeURIComponent(previousSessionId)}`, {
+            method: 'DELETE'
+          })
+          if (!response.ok && response.status !== 404) {
+            throw new Error(`HTTP ${response.status}`)
+          }
+        } catch (error) {
+          cleanupWarning = `The previous interview could not be closed: ${error.message}`
+          console.warn('Could not close the previous clinical interview.', error)
+        }
+      }
+      if (deletePrevious) conversationIdRef.current = ''
+
       let result = await requestClinicalApi('/api/v1/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ homeopathic_mode: true }),
         signal: controller.signal
       })
+      clinicalServiceReadyAtRef.current = Date.now()
       if (typeof result.session_id !== 'string' || !result.session_id) {
         throw new Error('The clinical interview service did not return an interview session ID.')
       }
@@ -677,6 +779,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
           body: JSON.stringify({ patient_response: answer }),
           signal: controller.signal
         })
+        clinicalServiceReadyAtRef.current = Date.now()
         if (controller.signal.aborted || !mountedRef.current) return
         reply = getInterviewReply(result)
       }
@@ -693,9 +796,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       if (reply.summary) void saveSummaryPdfToDrive(conversation.id, reply.summary)
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
-        setSessionStatus('error')
+        setSessionStatus(serviceReady ? 'error' : previousSessionStatus)
         setNotice(error.message)
-        if (conversationIdRef.current) {
+        if (serviceReady && conversationIdRef.current) {
           try {
             await updateConversation('error')
           } catch (saveError) {
@@ -705,7 +808,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       }
     } finally {
       requestInFlightRef.current = false
-      if (mountedRef.current) setIsLoading(false)
+      if (mountedRef.current) {
+        setIsLoading(false)
+        setStartupProgress(null)
+      }
     }
   }
 
@@ -778,6 +884,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     let patientMessageSaved = false
     const isFirstPatientAnswer = !messages.some(message => message.from === 'patient')
     try {
+      await waitForClinicalService(controller.signal)
       await saveMessage(conversationIdRef.current, 'patient', text)
       patientMessageSaved = true
       setMessages(current => [...current, { id: Date.now(), from: 'patient', text }])
@@ -788,6 +895,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         body: JSON.stringify({ patient_response: text }),
         signal: controller.signal
       })
+      clinicalServiceReadyAtRef.current = Date.now()
       if (controller.signal.aborted || !mountedRef.current) return
       const reply = getInterviewReply(result)
       setSessionStatus(result.status)
@@ -810,9 +918,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
         const messageSaveFailed = error.message.startsWith('Could not save this chat message:')
-        if (messageSaveFailed && !patientMessageSaved) {
+        if (!patientMessageSaved) {
           setDraft(text)
-          setNotice(`${error.message} Your answer was not sent to the clinical interview.`)
+          setNotice(`${error.message}${messageSaveFailed ? '' : ' Your answer was not sent to the clinical interview.'}`)
           return
         }
         setSessionStatus('error')
@@ -827,7 +935,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       }
     } finally {
       requestInFlightRef.current = false
-      if (mountedRef.current) setIsLoading(false)
+      if (mountedRef.current) {
+        setIsLoading(false)
+        setStartupProgress(null)
+      }
     }
   }
 
@@ -1205,13 +1316,15 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             <p className="dash-chat-greeting">Hello, {patientName}</p>
             <h1>How can I assist you today?</h1>
             {isLoading
-              ? <div className="dash-chat-welcome-note dash-typing-indicator dash-typing-indicator-welcome" role="status" aria-label="HomeoCliniQ assistant is preparing a question"><span /><span /><span /></div>
+              ? startupProgress !== null
+                ? <ClinicalStartupProgress percentage={startupProgress} />
+                : <div className="dash-chat-welcome-note dash-typing-indicator dash-typing-indicator-welcome" role="status" aria-label="HomeoCliniQ assistant is preparing a question"><span /><span /><span /></div>
               : <p className="dash-chat-welcome-note">{previewMode
                 ? 'This is a read-only dashboard preview. Sign-in is required to start a clinical interview.'
                 : 'Type anything to begin; your first draft is cleared and the interview starts with a question.'}</p>}
             <button className="dash-start-interview" disabled={previewMode || isLoading} onClick={() => void startInterview({ deletePrevious: Boolean(sessionIdRef.current) })}>
               <Icon name="chat" size={17} />
-              {previewMode ? 'Read-only preview' : isLoading ? 'Starting your chat...' : sessionStatus === 'error' ? 'Try again' : 'Start your chat'}
+              {previewMode ? 'Read-only preview' : isLoading ? startupProgress !== null ? `Starting ${startupProgress}%` : 'Starting your chat...' : sessionStatus === 'error' ? 'Try again' : 'Start your chat'}
             </button>
           </div> : <div className="dash-chat-body" aria-live="polite">
             <div className="dash-date-divider"><span>Today · New case</span></div>
@@ -1232,10 +1345,12 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             </div>)}
             {isLoading && <div className="dash-message from-assistant dash-message-typing" role="status" aria-label="Reviewing your answer and preparing the next question or case summary">
               <span className="dash-message-mark" aria-hidden="true"><img src="/photos/chatbot-logo.png" alt="" /></span>
-              <div className="dash-response-progress">
-                <span className="dash-response-progress-ring" aria-hidden="true" />
-                <span>Reviewing your answer…</span>
-              </div>
+              {startupProgress !== null
+                ? <div><ClinicalStartupProgress percentage={startupProgress} /></div>
+                : <div className="dash-response-progress">
+                  <span className="dash-response-progress-ring" aria-hidden="true" />
+                  <span>Reviewing your answer…</span>
+                </div>}
             </div>}
             <div ref={messageEndRef} />
           </div>}

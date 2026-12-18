@@ -10,6 +10,7 @@ function jsonResponse(status, body, headers = {}) {
 }
 
 function isAllowedRoute(path, method) {
+  if (path === 'health') return method === 'GET'
   if (path === 'sessions') return method === 'POST'
 
   const sessionRoute = path.match(/^sessions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(responses|summary))?$/i)
@@ -113,7 +114,8 @@ export default {
 
     let response
     try {
-      response = await fetch(new URL(`/api/v1/${path}`, clinicalOrigin.origin), {
+      const upstreamPath = path === 'health' ? '/health' : `/api/v1/${path}`
+      response = await fetch(new URL(upstreamPath, clinicalOrigin.origin), {
         method,
         headers,
         body,

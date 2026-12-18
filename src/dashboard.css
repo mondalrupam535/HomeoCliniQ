@@ -835,6 +835,48 @@ a.dash-profile:focus-visible {
   animation: dash-response-spin .8s linear infinite;
 }
 
+.dash-startup-progress {
+  display: grid;
+  gap: 7px;
+  width: min(100%, 340px);
+  margin: 12px auto 0;
+  color: #63817a;
+  text-align: left;
+}
+
+.dash-startup-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: .76rem;
+}
+
+.dash-startup-progress-head strong {
+  color: #398f8e;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-startup-progress-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e4efeb;
+}
+
+.dash-startup-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #398f8e, #68c5aa);
+  transition: width .6s ease;
+}
+
+.dash-startup-progress small {
+  color: #829798;
+  font-size: .65rem;
+}
+
 @keyframes dash-response-spin {
   to { transform: rotate(360deg); }
 }
