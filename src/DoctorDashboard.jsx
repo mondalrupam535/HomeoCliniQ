@@ -1,500 +1,1055 @@
 import { useEffect, useState } from 'react'
 import logo from '../HomeoCliniQ-logo.png'
-import doctorImage from './dashboard-doctor.jpg'
+import { LocalePicker, LocalizedTree } from './localization.jsx'
+import { supabase } from './supabase.js'
 import './doctor-dashboard.css'
-import { LocalePicker, LocalizedTree, localizeValue } from './localization.jsx'
 
-const patients = [
-  {
-    id: 'aarav',
-    name: 'Aarav Patel',
-    initials: 'AP',
-    age: 28,
-    gender: 'Man',
-    height: '174 cm',
-    weight: '71 kg',
-    concern: 'Recurring headaches for a few days; would like to discuss this at a visit.',
-    updated: '12 min ago',
-    status: 'Needs review',
-    priority: true,
-    files: [
-      { id: 'a1', title: 'Prescription scan', type: 'PDF', date: 'Today, 9:14 AM', kind: 'document' },
-      { id: 'a2', title: 'Patient photo', type: 'JPG', date: 'Today, 9:16 AM', kind: 'image' }
-    ]
-  },
-  {
-    id: 'meera',
-    name: 'Meera Das',
-    initials: 'MD',
-    age: 43,
-    gender: 'Woman',
-    height: '160 cm',
-    weight: '62 kg',
-    concern: 'Seasonal allergy concerns; shared a previous prescription.',
-    updated: '1 hr ago',
-    status: 'Summary ready',
-    priority: false,
-    files: [
-      { id: 'm1', title: 'Previous prescription', type: 'PDF', date: 'Yesterday, 6:20 PM', kind: 'document' },
-      { id: 'm2', title: 'Lab report', type: 'PDF', date: 'Yesterday, 6:22 PM', kind: 'document' }
-    ]
-  },
-  {
-    id: 'kabir',
-    name: 'Kabir Roy',
-    initials: 'KR',
-    age: 36,
-    gender: 'Man',
-    height: '178 cm',
-    weight: '79 kg',
-    concern: 'Follow-up request after a recent consultation.',
-    updated: 'Yesterday',
-    status: 'Appointment needed',
-    priority: false,
-    files: [{ id: 'k1', title: 'Visit note', type: 'PDF', date: 'Dec 15, 11:05 AM', kind: 'document' }]
+const initialQuestionSet = [
+  'What is your main complaint today?',
+  'When did it start?',
+  'What makes it better or worse?',
+  'Is there anything else about your general health you would like to share?',
+]
+
+const appointmentTypes = {
+  video_consultation: 'Video consultation',
+  clinic_visit: 'Clinic visit',
+  phone_consultation: 'Phone consultation',
+}
+
+const navigationItems = [
+  { id: 'overview', label: 'Overview', icon: 'overview' },
+  { id: 'patients', label: 'Patients', icon: 'patients' },
+  { id: 'messages', label: 'Messages', icon: 'messages' },
+  { id: 'appointments', label: 'Appointments', icon: 'calendar' },
+  { id: 'questions', label: 'Question set', icon: 'questions' },
+]
+
+const viewDescriptions = {
+  overview: 'A clear view of your patients, completed cases, and upcoming appointments.',
+  patients: 'Patients who selected you as their doctor appear here.',
+  messages: 'Review completed patient cases and send a follow-up message.',
+  appointments: 'Schedule and manage appointments with your connected patients.',
+  questions: 'Manage the general questions used in patient interviews.',
+}
+
+async function loadDoctorWorkspace(doctorId) {
+  if (!supabase) {
+    throw new Error('The patient workspace is unavailable because Supabase is not configured.')
   }
-]
 
-const initialThreads = {
-  aarav: [
-    { id: 1, from: 'patient', text: 'I have had a recurring headache for a few days and would like to discuss it during a visit.', time: '9:14 AM' },
-    { id: 2, from: 'doctor', text: 'Thanks for sharing this. I’ll review your notes and follow up with next steps.', time: '9:22 AM' }
-  ],
-  meera: [
-    { id: 1, from: 'patient', text: 'I have uploaded my previous prescription and would like to ask about my next appointment.', time: 'Yesterday, 6:20 PM' }
-  ],
-  kabir: [
-    { id: 1, from: 'patient', text: 'Could I arrange a follow-up visit sometime this week?', time: 'Yesterday' }
-  ]
+  const [patientsResult, appointmentsResult, notificationsResult] = await Promise.all([
+    supabase
+      .from('patient_profiles')
+      .select('user_id, full_name, age, gender')
+      .eq('connected_doctor_id', doctorId)
+      .order('full_name'),
+    supabase
+      .from('appointments')
+      .select('id, patient_id, scheduled_at, duration_minutes, visit_type, notes, status')
+      .eq('doctor_id', doctorId)
+      .eq('status', 'scheduled')
+      .gte('scheduled_at', new Date().toISOString())
+      .order('scheduled_at'),
+    supabase
+      .from('doctor_notifications')
+      .select('id, notification_type, patient_user_id, conversation_id, title, body, created_at, read_at')
+      .eq('recipient_user_id', doctorId)
+      .eq('notification_type', 'new_case')
+      .order('created_at', { ascending: false })
+      .limit(30),
+  ])
+
+  if (patientsResult.error) throw patientsResult.error
+  if (appointmentsResult.error) throw appointmentsResult.error
+  if (notificationsResult.error) throw notificationsResult.error
+
+  const patients = patientsResult.data || []
+  const patientsById = new Map(patients.map((patient) => [patient.user_id, patient]))
+  const patientIds = patients.map((patient) => patient.user_id)
+  let cases = []
+
+  if (patientIds.length > 0) {
+    const casesResult = await supabase
+      .from('conversations')
+      .select('id, user_id, summary, completed_at, created_at')
+      .in('user_id', patientIds)
+      .eq('status', 'completed')
+      .not('summary', 'is', null)
+      .order('completed_at', { ascending: false })
+
+    if (casesResult.error) throw casesResult.error
+    cases = (casesResult.data || []).map((item) => ({
+      ...item,
+      patient: patientsById.get(item.user_id),
+    }))
+  }
+
+  return {
+    patients,
+    cases,
+    appointments: appointmentsResult.data || [],
+    notifications: notificationsResult.data || [],
+  }
 }
 
-const initialAppointments = [
-  { id: 1, patientId: 'meera', date: 'Today', time: '4:30 PM', kind: 'Video consultation', status: 'Confirmed' },
-  { id: 2, patientId: 'kabir', date: 'Tomorrow', time: '11:00 AM', kind: 'Clinic visit', status: 'Confirmed' }
-]
+function formatDateTime(value, locale) {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return 'Date unavailable'
 
-const initialQuestionSet = {
-  name: 'General questions',
-  questions: [
-    'When did this concern first begin?',
-    'How has it changed since it started?',
-    'What makes it feel better or worse?',
-    'Is there anything else you would like me to know before your visit?'
-  ]
+  return new Intl.DateTimeFormat(locale || 'en', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date)
 }
 
-const iconShapes = {
-  overview: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
-  patients: <><path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z" /></>,
-  messages: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1 1 20 11.5Z" /><path d="M8 11h.01M12 11h.01M16 11h.01" /></>,
-  appointments: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
-  files: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h8" /></>,
-  search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4 4" /></>,
-  plus: <><path d="M12 5v14M5 12h14" /></>,
-  send: <><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></>,
-  calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
-  check: <><path d="m5 12 4 4L19 6" /></>,
-  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-  image: <><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>,
-  arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
-  close: <><path d="m18 6-12 12M6 6l12 12" /></>,
-  note: <><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>
+function localDateValue() {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
 
-function Icon({ name, size = 18 }) {
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{iconShapes[name]}</svg>
+function patientName(patient) {
+  return patient?.full_name?.trim() || 'Patient'
+}
+
+function Icon({ name }) {
+  const paths = {
+    overview: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
+    patients: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+    messages: <><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" /></>,
+    calendar: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
+    questions: <><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><path d="M12 17h.01" /><circle cx="12" cy="12" r="9" /></>,
+    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+    close: <><path d="m18 6-12 12M6 6l12 12" /></>,
+    arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
+    plus: <><path d="M12 5v14M5 12h14" /></>,
+    send: <><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></>,
+  }
+
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  )
 }
 
 export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
   const [activeView, setActiveView] = useState('overview')
-  const [selectedPatientId, setSelectedPatientId] = useState(patients[0].id)
-  const [caseTab, setCaseTab] = useState('conversation')
-  const [threads, setThreads] = useState(initialThreads)
+  const [authUser, setAuthUser] = useState(null)
+  const [doctorProfile, setDoctorProfile] = useState(null)
+  const [patients, setPatients] = useState([])
+  const [cases, setCases] = useState([])
+  const [appointments, setAppointments] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [selectedConversationId, setSelectedConversationId] = useState('')
+  const [caseMessages, setCaseMessages] = useState([])
   const [messageDraft, setMessageDraft] = useState('')
-  const [patientSearch, setPatientSearch] = useState('')
-  const [notice, setNotice] = useState('')
-  const [appointments, setAppointments] = useState(initialAppointments)
+  const [notificationOpen, setNotificationOpen] = useState(false)
   const [scheduleOpen, setScheduleOpen] = useState(false)
+  const [schedulePatientId, setSchedulePatientId] = useState('')
   const [scheduleDate, setScheduleDate] = useState('')
   const [scheduleTime, setScheduleTime] = useState('')
-  const [scheduleType, setScheduleType] = useState('Video consultation')
-  const [scheduleNote, setScheduleNote] = useState('')
-  const [reviewedPatients, setReviewedPatients] = useState([])
-  const [sharedSummaries, setSharedSummaries] = useState([])
-  const [selectedFile, setSelectedFile] = useState(null)
+  const [scheduleDuration, setScheduleDuration] = useState('30')
+  const [scheduleType, setScheduleType] = useState('video_consultation')
+  const [scheduleNotes, setScheduleNotes] = useState('')
   const [questionSet, setQuestionSet] = useState(initialQuestionSet)
-  const [questionModalOpen, setQuestionModalOpen] = useState(false)
-  const [questionSetText, setQuestionSetText] = useState('')
-  const [questionPickerOpen, setQuestionPickerOpen] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSavingAppointment, setIsSavingAppointment] = useState(false)
+  const [isSendingMessage, setIsSendingMessage] = useState(false)
+  const [dashboardError, setDashboardError] = useState('')
+  const [statusMessage, setStatusMessage] = useState('')
 
-  const patient = patients.find(item => item.id === selectedPatientId) || patients[0]
-  const thread = threads[selectedPatientId] || []
-  const patientAppointments = appointments.filter(item => item.patientId === selectedPatientId)
-  const filteredPatients = patients.filter(item => `${item.name} ${item.concern}`.toLowerCase().includes(patientSearch.toLowerCase()))
+  const selectedCase = cases.find((item) => item.id === selectedConversationId) || null
+  const unreadCaseCount = notifications.filter((item) => !item.read_at).length
+  const notificationCount = appointments.length + unreadCaseCount
+
+  const refreshPracticeData = async (doctorId, isCurrent = () => true) => {
+    const workspace = await loadDoctorWorkspace(doctorId)
+    if (!isCurrent()) return
+
+    setPatients(workspace.patients)
+    setCases(workspace.cases)
+    setAppointments(workspace.appointments)
+    setNotifications(workspace.notifications)
+    setSelectedConversationId((current) => (
+      workspace.cases.some((item) => item.id === current)
+        ? current
+        : workspace.cases[0]?.id || ''
+    ))
+  }
 
   useEffect(() => {
     document.body.classList.add('doctor-dashboard-body')
-    document.title = `${localizeValue('Doctor dashboard', locale)} | HomeoCliniQ`
     return () => document.body.classList.remove('doctor-dashboard-body')
-  }, [locale])
+  }, [])
 
-  const selectPatient = id => {
-    setSelectedPatientId(id)
-    setCaseTab('conversation')
-    setNotice('')
-  }
+  useEffect(() => {
+    let active = true
+    let channel
 
-  const sendMessage = event => {
-    event.preventDefault()
-    const text = messageDraft.trim()
-    if (!text) return
-    const message = { id: Date.now(), from: 'doctor', text, time: 'Just now' }
-    setThreads(current => ({ ...current, [selectedPatientId]: [...(current[selectedPatientId] || []), message] }))
-    setMessageDraft('')
-    setNotice('Message added to this preview conversation. It has not been sent to a patient.')
-  }
+    const initialize = async () => {
+      try {
+        if (!supabase) {
+          throw new Error('The doctor workspace is unavailable because Supabase is not configured.')
+        }
 
-  const scheduleAppointment = event => {
-    event.preventDefault()
-    if (!scheduleDate || !scheduleTime) return
-    const scheduledDate = new Date(`${scheduleDate}T00:00:00`)
-    const displayDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(scheduledDate)
-    const newAppointment = {
-      id: Date.now(),
-      patientId: selectedPatientId,
-      date: displayDate,
-      time: scheduleTime,
-      kind: scheduleType,
-      status: 'Proposed'
+        const { data: { user }, error: authError } = await supabase.auth.getUser()
+        if (authError) throw authError
+        if (!user) {
+          window.location.href = '/login?role=doctor'
+          return
+        }
+        if (user.user_metadata?.role !== 'doctor') {
+          window.location.href = '/dashboard'
+          return
+        }
+
+        const { data: profile, error: profileError } = await supabase
+          .from('doctor_profiles')
+          .select('user_id, display_name, clinic_name, contact_email')
+          .eq('user_id', user.id)
+          .maybeSingle()
+
+        if (profileError) throw profileError
+        if (!profile) {
+          window.location.href = '/onboarding?role=doctor'
+          return
+        }
+        if (!active) return
+
+        setAuthUser(user)
+        setDoctorProfile(profile)
+        await refreshPracticeData(user.id, () => active)
+        if (!active) return
+
+        channel = supabase
+          .channel(`doctor-dashboard-${user.id}`)
+          .on('postgres_changes', {
+            event: '*',
+            schema: 'public',
+            table: 'doctor_notifications',
+            filter: `recipient_user_id=eq.${user.id}`,
+          }, () => {
+            refreshPracticeData(user.id, () => active).catch((error) => {
+              if (active) setDashboardError(error.message || 'Could not refresh doctor notifications.')
+            })
+          })
+          .on('postgres_changes', {
+            event: '*',
+            schema: 'public',
+            table: 'appointments',
+            filter: `doctor_id=eq.${user.id}`,
+          }, () => {
+            refreshPracticeData(user.id, () => active).catch((error) => {
+              if (active) setDashboardError(error.message || 'Could not refresh appointments.')
+            })
+          })
+          .subscribe((status) => {
+            if (active && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
+              setDashboardError('Live updates are unavailable. Refresh the page to check for new activity.')
+            }
+          })
+      } catch (error) {
+        if (active) setDashboardError(error.message || 'Could not load the doctor workspace.')
+      } finally {
+        if (active) setIsLoading(false)
+      }
     }
-    setAppointments(current => [newAppointment, ...current])
-    const appointmentMessage = `I’d like to schedule a ${scheduleType.toLowerCase()} on ${displayDate} at ${scheduleTime}.${scheduleNote.trim() ? ` ${scheduleNote.trim()}` : ''}`
-    setThreads(current => ({
-      ...current,
-      [selectedPatientId]: [...(current[selectedPatientId] || []), { id: Date.now() + 1, from: 'doctor', text: appointmentMessage, time: 'Just now' }]
-    }))
-    setScheduleOpen(false)
-    setScheduleDate('')
-    setScheduleTime('')
-    setScheduleNote('')
-    setNotice(`Appointment proposal prepared for ${patient.name}. It has not been sent.`)
-    setActiveView('overview')
-    setCaseTab('conversation')
-  }
 
-  const markReviewed = () => {
-    setReviewedPatients(current => current.includes(selectedPatientId) ? current : [...current, selectedPatientId])
-    setNotice(`${patient.name}'s case is marked reviewed in this preview.`)
-  }
+    initialize()
+    return () => {
+      active = false
+      if (channel && supabase) supabase.removeChannel(channel)
+    }
+  }, [])
 
-  const shareSummary = () => {
-    setSharedSummaries(current => current.includes(selectedPatientId) ? current : [...current, selectedPatientId])
-    setThreads(current => ({
-      ...current,
-      [selectedPatientId]: [...(current[selectedPatientId] || []), { id: Date.now(), from: 'doctor', text: 'I’ve prepared a case summary for you to review.', time: 'Just now' }]
-    }))
-    setNotice('Summary is marked shared in this preview only.')
-  }
+  useEffect(() => {
+    if (!selectedCase || !supabase) {
+      setCaseMessages([])
+      return undefined
+    }
 
-  const openQuestionEditor = () => {
-    setQuestionSetText(questionSet.questions.join('\n'))
-    setQuestionModalOpen(true)
-    setNotice('')
-  }
+    let active = true
+    let channel
 
-  const saveQuestionSet = event => {
-    event.preventDefault()
-    const questions = questionSetText.split('\n').map(question => question.trim()).filter(Boolean)
-    if (!questions.length) {
-      setNotice('Add at least one question to keep in your question set.')
+    const loadMessages = async () => {
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('id, user_id, role, content, created_at')
+        .eq('conversation_id', selectedCase.id)
+        .order('created_at', { ascending: true })
+
+      if (error) throw error
+      if (active) setCaseMessages(data || [])
+    }
+
+    loadMessages().catch((error) => {
+      if (active) setDashboardError(error.message || 'Could not load this case conversation.')
+    })
+
+    channel = supabase
+      .channel(`doctor-case-${selectedCase.id}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'chat_messages',
+        filter: `conversation_id=eq.${selectedCase.id}`,
+      }, () => {
+        loadMessages().catch((error) => {
+          if (active) setDashboardError(error.message || 'Could not refresh this case conversation.')
+        })
+      })
+      .subscribe()
+
+    return () => {
+      active = false
+      if (channel) supabase.removeChannel(channel)
+    }
+  }, [selectedCase?.id])
+
+  useEffect(() => {
+    if (!authUser?.id || appointments.length === 0) return undefined
+
+    const nextAppointmentAt = new Date(appointments[0].scheduled_at).getTime()
+    const delay = Math.min(
+      Math.max(1000, nextAppointmentAt - Date.now() + 1000),
+      2147483647,
+    )
+    const timeout = window.setTimeout(() => {
+      refreshPracticeData(authUser.id).catch((error) => {
+        setDashboardError(error.message || 'Could not refresh upcoming appointments.')
+      })
+    }, delay)
+
+    return () => window.clearTimeout(timeout)
+  }, [appointments, authUser?.id])
+
+  useEffect(() => {
+    if (!notificationOpen) return undefined
+
+    const closeOnOutsideClick = (event) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.doctor-notification-anchor')) {
+        setNotificationOpen(false)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick)
+  }, [notificationOpen])
+
+  useEffect(() => {
+    if (patients.length > 0 && !schedulePatientId) {
+      setSchedulePatientId(patients[0].user_id)
+    }
+  }, [patients, schedulePatientId])
+
+  const markCaseNotificationsRead = async () => {
+    const unreadIds = notifications.filter((item) => !item.read_at).map((item) => item.id)
+    if (!authUser || unreadIds.length === 0 || !supabase) return
+
+    const readAt = new Date().toISOString()
+    const { error } = await supabase
+      .from('doctor_notifications')
+      .update({ read_at: readAt })
+      .eq('recipient_user_id', authUser.id)
+      .in('id', unreadIds)
+      .is('read_at', null)
+
+    if (error) {
+      setDashboardError(error.message || 'Could not mark notifications as read.')
       return
     }
 
-    setQuestionSet(current => ({ ...current, questions }))
-    setNotice('Your question set was updated in this preview.')
-    setQuestionModalOpen(false)
+    setNotifications((current) => current.map((item) => (
+      unreadIds.includes(item.id) ? { ...item, read_at: readAt } : item
+    )))
   }
 
-  const sendQuestionSet = () => {
-    const timestamp = Date.now()
-    const questions = questionSet.questions.map((text, index) => ({
-      id: timestamp + index,
-      from: 'doctor',
-      text,
-      time: 'Just now'
-    }))
-    setThreads(current => ({ ...current, [selectedPatientId]: [...(current[selectedPatientId] || []), ...questions] }))
-    setActiveView('messages')
-    setCaseTab('conversation')
-    setQuestionPickerOpen(false)
-    setNotice(`General questions added to ${patient.name}’s preview conversation. They have not been delivered.`)
+  const toggleNotifications = () => {
+    const opening = !notificationOpen
+    setNotificationOpen(opening)
+    if (opening) {
+      markCaseNotificationsRead().catch((error) => {
+        setDashboardError(error.message || 'Could not update notification status.')
+      })
+    }
   }
 
-  const addQuestionToDraft = question => {
-    setMessageDraft(current => current ? `${current}${current.endsWith('\n') ? '' : '\n'}${question}` : question)
-    setQuestionPickerOpen(false)
+  const sendDoctorMessage = async (event) => {
+    event.preventDefault()
+    const content = messageDraft.trim()
+    if (!content || !selectedCase || !authUser || !supabase) return
+
+    setIsSendingMessage(true)
+    setDashboardError('')
+    setStatusMessage('')
+
+    try {
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .insert({
+          conversation_id: selectedCase.id,
+          user_id: selectedCase.user_id,
+          role: 'doctor',
+          content,
+        })
+        .select('id, user_id, role, content, created_at')
+        .single()
+
+      if (error) throw error
+      setCaseMessages((current) => [...current, data])
+      setMessageDraft('')
+      setStatusMessage('Message sent to the patient.')
+    } catch (error) {
+      setDashboardError(error.message || 'Could not send this message.')
+    } finally {
+      setIsSendingMessage(false)
+    }
   }
 
-  const navItems = [
-    { id: 'overview', label: 'Overview', icon: 'overview' },
-    { id: 'patients', label: 'Patients', icon: 'patients', count: patients.length },
-    { id: 'messages', label: 'Messages', icon: 'messages' },
-    { id: 'appointments', label: 'Appointments', icon: 'appointments', count: appointments.length },
-    { id: 'questions', label: 'Question set', icon: 'note' }
-  ]
+  const scheduleAppointment = async (event) => {
+    event.preventDefault()
+    if (!authUser || !supabase) return
 
-  const caseTabs = [
-    { id: 'conversation', label: 'Conversation', icon: 'messages' },
-    { id: 'profile', label: 'Patient profile', icon: 'patients' },
-    { id: 'files', label: 'Shared files', icon: 'files', count: patient.files.length },
-    { id: 'summary', label: 'Case summary', icon: 'note' }
-  ]
+    const scheduledDate = new Date(`${scheduleDate}T${scheduleTime}`)
+    if (!Number.isFinite(scheduledDate.getTime()) || scheduledDate <= new Date()) {
+      setDashboardError('Choose a valid date and time in the future.')
+      return
+    }
 
-  return <LocalizedTree locale={locale}><div className={`doctor-app ${activeView === 'messages' ? 'with-aside' : ''}`}>
-    <aside className="doctor-sidebar">
-      <a className="doctor-brand" href="/" aria-label="HomeoCliniQ home">
-        <span className="doctor-logo"><img src={logo} alt="" /></span>
-        <span>HomeoClini<span>Q</span></span>
-      </a>
-      <div className="doctor-profile">
-        <img src={doctorImage} alt="" />
-        <span><strong>Dr. Arjun Mehta</strong><small>Doctor account · Demo</small></span>
-      </div>
-      <button className="doctor-new-case" onClick={() => { setActiveView('patients'); setNotice('Choose a sample patient to review their case.') }}>
-        <Icon name="plus" /> Patient cases
-      </button>
-      <p className="doctor-nav-label">WORKSPACE</p>
-      <nav className="doctor-nav" aria-label="Doctor dashboard">
-        {navItems.map(item => <button key={item.id} className={activeView === item.id ? 'active' : ''} onClick={() => { setActiveView(item.id); setNotice('') }} aria-current={activeView === item.id ? 'page' : undefined}>
-          <Icon name={item.icon} /><span>{item.label}</span>{item.count && <small>{item.count}</small>}
-        </button>)}
-      </nav>
-      <div className="doctor-sidebar-bottom">
-        <div className="doctor-preview-note"><span>✦</span><p>Demo workspace<small>Patient data is sample-only</small></p></div>
-        <a href="/login?role=doctor">Sign out <Icon name="arrow" size={15} /></a>
-      </div>
-    </aside>
+    setIsSavingAppointment(true)
+    setDashboardError('')
+    setStatusMessage('')
 
-    <main className="doctor-main">
-      <header className="doctor-topbar">
-        <div className="doctor-breadcrumb"><span>Doctor space</span><span>/</span><strong>{navItems.find(item => item.id === activeView)?.label}</strong></div>
-        <div className="doctor-top-actions">
-          <label className="doctor-search"><Icon name="search" /><input value={patientSearch} onChange={event => setPatientSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setActiveView('patients') }} placeholder="Find a patient" aria-label="Find a patient" /></label>
-          <LocalePicker locale={locale} onChange={onLocaleChange} />
-          <button className="doctor-notification" onClick={() => setNotice('You’re all caught up in this preview.')} aria-label="Notifications"><span>2</span><Icon name="clock" /></button>
-          <span className="doctor-initials">AM</span>
+    try {
+      const { data, error } = await supabase
+        .from('appointments')
+        .insert({
+          doctor_id: authUser.id,
+          patient_id: schedulePatientId,
+          scheduled_at: scheduledDate.toISOString(),
+          duration_minutes: Number(scheduleDuration),
+          visit_type: scheduleType,
+          notes: scheduleNotes.trim() || null,
+        })
+        .select('id, patient_id, scheduled_at, duration_minutes, visit_type, notes, status')
+        .single()
+
+      if (error) throw error
+
+      setAppointments((current) => [...current, data].sort(
+        (left, right) => new Date(left.scheduled_at) - new Date(right.scheduled_at),
+      ))
+      setScheduleOpen(false)
+      setScheduleDate('')
+      setScheduleTime('')
+      setScheduleNotes('')
+      setStatusMessage('Appointment scheduled. The patient will see it in their dashboard.')
+    } catch (error) {
+      setDashboardError(error.message || 'Could not schedule this appointment.')
+    } finally {
+      setIsSavingAppointment(false)
+    }
+  }
+
+  const addQuestion = () => setQuestionSet((current) => [...current, ''])
+
+  const updateQuestion = (index, value) => {
+    setQuestionSet((current) => current.map((question, itemIndex) => (
+      itemIndex === index ? value : question
+    )))
+  }
+
+  const removeQuestion = (index) => {
+    setQuestionSet((current) => current.filter((_, itemIndex) => itemIndex !== index))
+  }
+
+  const signOut = async (event) => {
+    event.preventDefault()
+    if (!supabase) {
+      setDashboardError('Could not sign out because Supabase is not configured.')
+      return
+    }
+
+    const { error } = await supabase.auth.signOut()
+    if (error) {
+      setDashboardError(`Could not sign out: ${error.message}`)
+      return
+    }
+    window.location.href = '/login?role=doctor'
+  }
+
+  if (isLoading) {
+    return <main className="doctor-auth-required">Loading your doctor workspace…</main>
+  }
+
+  if (!authUser || !doctorProfile) {
+    return (
+      <main className="doctor-auth-required" role="alert">
+        <p>{dashboardError || 'Your doctor workspace could not be opened.'}</p>
+        <a href="/login?role=doctor">Return to doctor sign in</a>
+      </main>
+    )
+  }
+
+  const currentPage = navigationItems.find((item) => item.id === activeView)
+  const openCaseFromNotification = (notification) => {
+    if (notification.conversation_id) {
+      setSelectedConversationId(notification.conversation_id)
+      setActiveView('messages')
+      setNotificationOpen(false)
+    }
+  }
+
+  return (
+    <LocalizedTree locale={locale}>
+    <div className="doctor-app">
+      <aside className="doctor-sidebar">
+        <a href="/" className="doctor-brand" aria-label="HomeoCliniQ home">
+          <img src={logo} alt="" />
+          <span>HomeoCliniQ</span>
+        </a>
+
+        <div className="doctor-sidebar-label">WORKSPACE</div>
+        <nav className="doctor-nav" aria-label="Doctor dashboard">
+          {navigationItems.map((item) => (
+            <button
+              key={item.id}
+              className={`doctor-nav-item${activeView === item.id ? ' active' : ''}`}
+              onClick={() => setActiveView(item.id)}
+              type="button"
+            >
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+              {item.id === 'messages' && cases.length > 0 && (
+                <span className="doctor-nav-count">{cases.length}</span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="doctor-sidebar-bottom">
+          <p>Care that starts with listening.</p>
+          <a href="/login?role=doctor" onClick={signOut}>Sign out</a>
         </div>
-      </header>
+      </aside>
 
-      <div className="doctor-content">
-        <div className="doctor-heading-row">
-          <div>
-            <p className="doctor-eyebrow">{activeView === 'overview' ? 'YOUR CLINIC, AT A GLANCE' : activeView === 'patients' ? 'PATIENT DIRECTORY' : activeView === 'messages' ? 'PATIENT COMMUNICATION' : activeView === 'appointments' ? 'YOUR SCHEDULE' : 'REUSABLE PATIENT QUESTIONS'}</p>
-            <h1>{activeView === 'overview' ? 'Good afternoon, Dr. Mehta' : activeView === 'patients' ? 'Patient cases' : activeView === 'messages' ? 'Messages' : activeView === 'appointments' ? 'Appointments' : 'Question set'}</h1>
-            <p>{activeView === 'overview' ? 'Review incoming cases and follow up with your patients.' : activeView === 'patients' ? 'Open a patient profile to review the details they shared.' : activeView === 'messages' ? 'Continue a conversation or prepare an appointment message.' : activeView === 'appointments' ? 'Review upcoming visits and propose a time to a patient.' : 'Keep one reusable list of questions for any patient. Changes are kept in this preview only.'}</p>
+      <main className="doctor-main">
+        <header className="doctor-topbar">
+          <div className="doctor-breadcrumb">
+            <span>Workspace</span>
+            <span className="doctor-breadcrumb-separator">/</span>
+            <strong>{currentPage?.label || 'Overview'}</strong>
           </div>
-          <span className="doctor-preview-badge"><i /> Demo data</span>
-        </div>
+          <div className="doctor-top-actions">
+            <LocalePicker locale={locale} onChange={onLocaleChange} className="doctor-locale-picker" />
+            <div className="doctor-notification-anchor">
+              <button
+                type="button"
+                className="doctor-notification"
+                onClick={toggleNotifications}
+                aria-label={`Notifications${notificationCount ? `, ${notificationCount} items` : ''}`}
+                aria-expanded={notificationOpen}
+                aria-controls="doctor-notification-popover"
+              >
+                <Icon name="clock" />
+                {notificationCount > 0 && (
+                  <span>{notificationCount > 99 ? '99+' : notificationCount}</span>
+                )}
+              </button>
+              {notificationOpen && (
+                <section
+                  className="doctor-notification-popover"
+                  id="doctor-notification-popover"
+                  aria-label="Doctor notifications"
+                >
+                  <div className="doctor-notification-popover-header">
+                    <h2>Notifications</h2>
+                    <button
+                      type="button"
+                      className="doctor-notification-close"
+                      onClick={() => setNotificationOpen(false)}
+                      aria-label="Close notifications"
+                    >
+                      <Icon name="close" />
+                    </button>
+                  </div>
 
-        {notice && <p className="doctor-notice" data-preserve-text role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss notice"><Icon name="close" size={15} /></button></p>}
-
-        {activeView === 'overview' && <div className="doctor-stats">
-          <article><span className="doctor-stat-icon green"><Icon name="patients" /></span><div><small>Active patients</small><strong>03</strong><em>Sample profiles</em></div></article>
-          <article><span className="doctor-stat-icon amber"><Icon name="clock" /></span><div><small>Cases to review</small><strong>{patients.filter(item => item.priority && !reviewedPatients.includes(item.id)).length.toString().padStart(2, '0')}</strong><em>Needs your attention</em></div></article>
-          <article><span className="doctor-stat-icon blue"><Icon name="calendar" /></span><div><small>Upcoming visits</small><strong>{appointments.length.toString().padStart(2, '0')}</strong><em>Sample schedule</em></div></article>
-        </div>}
-
-        {activeView === 'overview' && <section className="doctor-overview-cases">
-          <div className="doctor-overview-heading"><div><h2>Recent patient cases</h2><p>Open a case when you’re ready to follow up.</p></div><button onClick={() => setActiveView('patients')}>View all <Icon name="arrow" size={14} /></button></div>
-          <div className="doctor-overview-list">{patients.map(item => <article className="doctor-overview-row" key={item.id}>
-            <span className={`doctor-patient-avatar avatar-${item.id}`} data-preserve-text>{item.initials}</span>
-            <div><strong data-preserve-text>{item.name}</strong><p data-preserve-text>{item.concern}</p></div>
-            <span className={`doctor-status-pill ${reviewedPatients.includes(item.id) ? 'reviewed' : ''}`}>{reviewedPatients.includes(item.id) ? 'Reviewed' : item.status}</span>
-            <button onClick={() => { selectPatient(item.id); setActiveView('messages') }}>Open case <Icon name="arrow" size={14} /></button>
-          </article>)}</div>
-        </section>}
-
-        {activeView === 'messages' && <div className="doctor-workspace">
-          <section className="doctor-patient-list">
-            <div className="doctor-list-heading"><div><h2>{activeView === 'messages' ? 'Recent conversations' : 'Patient queue'}</h2><p>{filteredPatients.length} sample patients</p></div><button aria-label="Search patients" onClick={() => setActiveView('patients')}><Icon name="search" size={17} /></button></div>
-            <div className="doctor-queue">{filteredPatients.map(item => <button key={item.id} className={`doctor-queue-item ${selectedPatientId === item.id ? 'selected' : ''}`} onClick={() => selectPatient(item.id)}>
-              <span className={`doctor-patient-avatar avatar-${item.id}`} data-preserve-text>{item.initials}</span>
-              <span className="doctor-queue-copy"><strong data-preserve-text>{item.name}</strong><small data-preserve-text>{item.concern}</small><em data-preserve-text>{reviewedPatients.includes(item.id) ? 'Reviewed' : item.status} · {item.updated}</em></span>
-              {item.priority && !reviewedPatients.includes(item.id) && <i className="doctor-priority-dot" />}
-            </button>)}
-              {!filteredPatients.length && <p className="doctor-empty">No sample patients match your search.</p>}
-            </div>
-            <button className="doctor-view-all" onClick={() => setActiveView('patients')}>View all patients <Icon name="arrow" size={15} /></button>
-          </section>
-
-          <section className="doctor-case-panel">
-            <div className="doctor-case-heading">
-              <div><p className="doctor-eyebrow">SAMPLE PATIENT CASE</p><h2 data-preserve-text>{patient.name}</h2><span data-preserve-text>{reviewedPatients.includes(patient.id) ? 'Reviewed' : patient.status} · Updated {patient.updated}</span></div>
-              <button className="doctor-schedule-button" onClick={() => setScheduleOpen(true)}><Icon name="calendar" size={16} /> Schedule</button>
-            </div>
-            <div className="doctor-tabs" role="tablist" aria-label="Patient case details">
-              {caseTabs.map(tab => <button key={tab.id} role="tab" aria-selected={caseTab === tab.id} className={caseTab === tab.id ? 'active' : ''} onClick={() => setCaseTab(tab.id)}>
-                <Icon name={tab.icon} size={15} /><span>{tab.label}</span>{tab.count && <small>{tab.count}</small>}
-              </button>)}
-            </div>
-
-            {caseTab === 'conversation' && <div className="doctor-conversation">
-              <div className="doctor-thread">
-                <div className="doctor-thread-date" data-preserve-text>Today · {patient.name}’s case</div>
-                {thread.map(message => <div key={message.id} className={`doctor-message ${message.from === 'doctor' ? 'from-doctor' : 'from-patient'}`}>
-                  <span className="doctor-message-avatar" data-preserve-text>{message.from === 'doctor' ? 'AM' : patient.initials}</span>
-                  <div><p data-preserve-text>{message.text}</p><small data-preserve-text>{message.from === 'doctor' ? 'You' : patient.name} · {message.time}</small></div>
-                </div>)}
-              </div>
-              <form className="doctor-reply-form" onSubmit={sendMessage}>
-                <div className="doctor-question-tools">
-                  <button type="button" className="doctor-question-toggle" onClick={() => setQuestionPickerOpen(current => !current)} aria-expanded={questionPickerOpen}>
-                    <Icon name="note" size={15} /> Use a saved question
-                  </button>
-                  {questionPickerOpen && <div className="doctor-question-picker">
-                    <strong>Choose a question to add</strong>
-                    <div className="doctor-question-picker-set">
-                      <span>{questionSet.name}</span>
-                      {questionSet.questions.map((question, index) => <button data-preserve-text type="button" key={`question-${index}`} onClick={() => addQuestionToDraft(question)}>{question}</button>)}
-                      <button type="button" className="doctor-question-picker-send" onClick={sendQuestionSet}>Add all questions to current patient</button>
+                  <h3>New patient cases</h3>
+                  {notifications.length > 0 ? (
+                    <div className="doctor-notification-list">
+                      {notifications.map((item) => (
+                        <button
+                          key={item.id}
+                          className={`doctor-notification-item${item.read_at ? '' : ' unread'}`}
+                          type="button"
+                          onClick={() => openCaseFromNotification(item)}
+                        >
+                          <strong data-preserve-text>{item.title || 'A patient completed a case'}</strong>
+                          <span data-preserve-text>{item.body || 'Open the completed case to review it.'}</span>
+                          <small data-preserve-text>{formatDateTime(item.created_at, locale)}</small>
+                        </button>
+                      ))}
                     </div>
-                  </div>}
-                </div>
-                <textarea data-preserve-text value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows="2" placeholder={`Message ${patient.name}...`} aria-label={`Message ${patient.name}`} />
-                <div className="doctor-reply-actions"><span>Messages are preview-only and are not delivered.</span><button type="submit" disabled={!messageDraft.trim()} aria-label="Send message"><Icon name="send" size={16} /></button></div>
-              </form>
-            </div>}
+                  ) : (
+                    <p className="doctor-notification-empty">No new patient cases.</p>
+                  )}
 
-            {caseTab === 'profile' && <div className="doctor-profile-tab">
-              <div className="doctor-reported-concern"><span><Icon name="note" /></span><div><small>PATIENT-REPORTED CONCERN · SAMPLE</small><p data-preserve-text>{patient.concern}</p></div></div>
-              <div className="doctor-profile-grid">
-                {[['Age', `${patient.age} years`], ['Gender', patient.gender], ['Height', patient.height], ['Weight', patient.weight]].map(([label, value]) => <div key={label}><small>{label}</small><strong data-preserve-text>{value}</strong></div>)}
-              </div>
-              <p className="doctor-profile-footnote">These details are examples only. Real patient profile data will appear when connected to your clinic.</p>
-              <button className="doctor-action-button" onClick={markReviewed}><Icon name="check" size={16} /> Mark case reviewed</button>
-            </div>}
-
-            {caseTab === 'files' && <div className="doctor-files-tab">
-              <div className="doctor-files-heading"><strong>{patient.files.length} shared files</strong><span>Sample uploads · Select a file to preview</span></div>
-              <div className="doctor-file-grid">{patient.files.map(file => <button key={file.id} className="doctor-file-card" onClick={() => setSelectedFile(file)}>
-                <span className={`doctor-file-art ${file.kind}`}><span className="doctor-file-paper"><i /><i /><i /><b>{file.kind === 'image' ? <Icon name="image" size={17} /> : 'RX'}</b></span><small>{file.type}</small></span>
-                <span className="doctor-file-copy"><strong data-preserve-text>{file.title}</strong><small data-preserve-text>{file.date}</small></span>
-              </button>)}</div>
-              <p className="doctor-files-note">Only files shared by this patient for this case are shown here.</p>
-            </div>}
-
-            {caseTab === 'summary' && <div className="doctor-summary-tab">
-              <div className="doctor-summary-header"><span><Icon name="note" /></span><div><small>CASE SUMMARY · SAMPLE DRAFT</small><strong data-preserve-text>{patient.name}’s visit notes</strong></div></div>
-                <div className="doctor-summary-section"><small>What the patient shared</small><p data-preserve-text>{patient.concern}</p></div>
-                <div className="doctor-summary-section"><small>Shared files</small><p data-preserve-text>{patient.files.map(file => file.title).join(', ')}</p></div>
-              <p className="doctor-summary-disclaimer">Review and edit summaries with the patient before using them for care decisions.</p>
-              <div className="doctor-summary-actions"><button className="doctor-action-button secondary" onClick={markReviewed}><Icon name="check" size={16} /> Mark reviewed</button><button className="doctor-action-button" onClick={shareSummary}><Icon name="send" size={15} /> Share with patient</button></div>
-              {sharedSummaries.includes(selectedPatientId) && <p className="doctor-shared-label"><Icon name="check" size={14} /> Shared in this preview</p>}
-            </div>}
-          </section>
-        </div>}
-
-        {activeView === 'patients' && <div className="doctor-directory">
-          <div className="doctor-directory-toolbar"><div><strong>{filteredPatients.length} patients</strong><span> · Demo directory</span></div><label className="doctor-search directory-search"><Icon name="search" /><input value={patientSearch} onChange={event => setPatientSearch(event.target.value)} placeholder="Search patients or concerns" aria-label="Search patients or concerns" /></label></div>
-          <div className="doctor-directory-list">{filteredPatients.map(item => <article key={item.id} className="doctor-directory-card">
-            <span className={`doctor-patient-avatar avatar-${item.id}`} data-preserve-text>{item.initials}</span><div className="doctor-directory-person"><strong data-preserve-text>{item.name}</strong><small data-preserve-text>{item.age} years · {item.gender} · Sample patient</small><p data-preserve-text>{item.concern}</p></div>
-            <span className={`doctor-status-pill ${reviewedPatients.includes(item.id) ? 'reviewed' : ''}`}>{reviewedPatients.includes(item.id) ? 'Reviewed' : item.status}</span>
-            <button onClick={() => { selectPatient(item.id); setActiveView('messages') }}>Open case <Icon name="arrow" size={15} /></button>
-          </article>)}
-            {!filteredPatients.length && <p className="doctor-empty">No sample patients match your search.</p>}
-          </div>
-        </div>}
-
-        {activeView === 'appointments' && <div className="doctor-appointments-view">
-          <div className="doctor-appointments-header"><div><h2>Upcoming appointments</h2><p>Sample schedule · proposals are not sent to patients</p></div><button className="doctor-schedule-button" onClick={() => setScheduleOpen(true)}><Icon name="plus" size={16} /> Schedule appointment</button></div>
-          <div className="doctor-appointment-list">{appointments.map(item => {
-            const appointmentPatient = patients.find(entry => entry.id === item.patientId)
-            return <article className="doctor-appointment-item" key={item.id}>
-              <span className="doctor-appointment-icon"><Icon name="calendar" /></span>
-              <div className="doctor-appointment-person"><strong data-preserve-text>{appointmentPatient?.name || 'Sample patient'}</strong><small data-preserve-text>{item.kind} · {item.status}</small></div>
-              <div className="doctor-appointment-time"><strong data-preserve-text>{item.date}</strong><small data-preserve-text>{item.time}</small></div>
-              <button onClick={() => { selectPatient(item.patientId); setActiveView('messages') }}>Open case <Icon name="arrow" size={14} /></button>
-            </article>
-          })}
-            {!appointments.length && <p className="doctor-empty">No appointments yet. Select a patient to propose a time.</p>}
-          </div>
-          <div className="doctor-appointment-tip"><span><Icon name="clock" /></span><p><strong>Appointment updates</strong><small>When you propose a time, a message is added to the patient’s preview conversation.</small></p></div>
-        </div>}
-
-        {activeView === 'questions' && <div className="doctor-question-sets">
-          <div className="doctor-question-sets-heading">
-            <div><h2>Your general questions</h2><p>Keep all your usual questions together in one reusable list. Use it with any patient.</p></div>
-          </div>
-          <div className="doctor-question-set-grid"><article className="doctor-question-set-card">
-            <div className="doctor-question-set-card-heading"><span><Icon name="note" size={17} /></span><div><h3>{questionSet.name}</h3><small>{questionSet.questions.length} questions</small></div></div>
-            <ol data-preserve-text>{questionSet.questions.map((question, index) => <li key={`question-${index}`}>{question}</li>)}</ol>
-            <div className="doctor-question-set-actions">
-              <button className="doctor-question-use" onClick={sendQuestionSet}>Use with current patient</button>
-              <button onClick={openQuestionEditor}>Edit questions</button>
+                  <h3>Upcoming appointments</h3>
+                  {appointments.length > 0 ? (
+                    <div className="doctor-notification-list">
+                      {appointments.slice(0, 5).map((item) => {
+                        const patient = patients.find((entry) => entry.user_id === item.patient_id)
+                        return (
+                          <div className="doctor-notification-item appointment" key={item.id}>
+                            <strong data-preserve-text>{patientName(patient)}</strong>
+                            <span data-preserve-text>{formatDateTime(item.scheduled_at, locale)} · {appointmentTypes[item.visit_type] || item.visit_type}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="doctor-notification-empty">No upcoming appointments.</p>
+                  )}
+                </section>
+              )}
             </div>
-          </article>
           </div>
-          <p className="doctor-question-preview-note">This one question list and conversation changes are sample data and are not saved to a database or delivered to patients.</p>
-        </div>}
-      </div>
-    </main>
+        </header>
 
-    {activeView === 'messages' && <aside className="doctor-aside">
-      <div className="doctor-aside-heading"><span>PATIENT SNAPSHOT</span><button onClick={() => setCaseTab('profile')} aria-label="Open patient details"><Icon name="arrow" size={16} /></button></div>
-      <div className="doctor-aside-patient">
-        <span className={`doctor-patient-avatar avatar-${patient.id}`} data-preserve-text>{patient.initials}</span><h2 data-preserve-text>{patient.name}</h2><p>Sample patient · Case details</p>
-        <div className="doctor-aside-stats"><div><small>Age</small><strong>{patient.age}</strong></div><div><small>Gender</small><strong data-preserve-text>{patient.gender}</strong></div></div>
-        <p className="doctor-aside-concern" data-preserve-text>{patient.concern}</p>
-        <button onClick={() => setCaseTab('profile')}>View full profile <Icon name="arrow" size={14} /></button>
-      </div>
-      <div className="doctor-aside-files">
-        <div className="doctor-aside-title"><strong>Shared files</strong><button onClick={() => setCaseTab('files')}>See all</button></div>
-        {patient.files.map(file => <button key={file.id} className="doctor-aside-file" onClick={() => setSelectedFile(file)}>
-          <span className={`doctor-aside-file-icon ${file.kind}`}><Icon name={file.kind === 'image' ? 'image' : 'files'} size={16} /></span><span><strong data-preserve-text>{file.title}</strong><small data-preserve-text>{file.type} · {file.date}</small></span><Icon name="arrow" size={14} />
-        </button>)}
-      </div>
-      <div className="doctor-aside-appointment">
-        <div className="doctor-aside-title"><strong>Next appointment</strong><Icon name="calendar" size={16} /></div>
-        {patientAppointments.length ? patientAppointments.map(item => <p data-preserve-text key={item.id}><strong>{item.date} · {item.time}</strong><small>{item.kind} · {item.status}</small></p>) : <p><strong>Not scheduled</strong><small>Propose a time to this patient.</small></p>}
-        <button onClick={() => setScheduleOpen(true)}>Schedule with <span data-preserve-text>{patient.name.split(' ')[0]}</span></button>
-      </div>
-    </aside>}
+        <div className="doctor-page">
+          <div className="doctor-page-heading">
+            <div>
+              <p className="doctor-eyebrow" data-preserve-text>{doctorProfile.clinic_name || 'DOCTOR WORKSPACE'}</p>
+              <h1>{currentPage?.label || 'Overview'}</h1>
+              <p>{viewDescriptions[activeView]}</p>
+            </div>
+            {activeView === 'appointments' && (
+              <button
+                type="button"
+                className="doctor-schedule-button"
+                onClick={() => setScheduleOpen(true)}
+                disabled={patients.length === 0}
+                title={patients.length === 0 ? 'A patient must connect to you before scheduling.' : undefined}
+              >
+                <Icon name="plus" />
+                Schedule appointment
+              </button>
+            )}
+          </div>
 
-    {scheduleOpen && <div className="doctor-modal-backdrop" role="presentation" onClick={() => setScheduleOpen(false)}>
-      <section className="doctor-schedule-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-title" onClick={event => event.stopPropagation()}>
-        <button className="doctor-modal-close" onClick={() => setScheduleOpen(false)} aria-label="Close appointment form"><Icon name="close" /></button>
-        <span className="doctor-modal-icon"><Icon name="calendar" size={21} /></span>
-        <p className="doctor-eyebrow">APPOINTMENT PROPOSAL · PREVIEW</p><h2 id="schedule-title">Schedule with <span data-preserve-text>{patient.name}</span></h2>
-        <p className="doctor-modal-description">Choose a time and add a message. The proposal will appear in this sample conversation only.</p>
-        <form className="doctor-schedule-form" onSubmit={scheduleAppointment}>
-          <label>Appointment type<select value={scheduleType} onChange={event => setScheduleType(event.target.value)}><option>Video consultation</option><option>Clinic visit</option><option>Phone consultation</option></select></label>
-          <div className="doctor-schedule-fields"><label>Date<input type="date" value={scheduleDate} min={new Date().toISOString().slice(0, 10)} onChange={event => setScheduleDate(event.target.value)} required /></label><label>Time<input type="time" value={scheduleTime} onChange={event => setScheduleTime(event.target.value)} required /></label></div>
-          <label>Message to patient <textarea value={scheduleNote} onChange={event => setScheduleNote(event.target.value)} rows="2" placeholder="Add a short note (optional)" /></label>
-          <div className="doctor-schedule-actions"><button type="button" onClick={() => setScheduleOpen(false)}>Cancel</button><button type="submit">Prepare proposal <Icon name="send" size={15} /></button></div>
-        </form>
-      </section>
-    </div>}
+          {dashboardError && <p className="doctor-feedback error" role="alert" data-preserve-text>{dashboardError}</p>}
+          {statusMessage && <p className="doctor-feedback success" role="status" data-preserve-text>{statusMessage}</p>}
 
-    {questionModalOpen && <div className="doctor-modal-backdrop" role="presentation" onClick={() => setQuestionModalOpen(false)}>
-      <section className="doctor-schedule-modal doctor-question-modal" role="dialog" aria-modal="true" aria-labelledby="question-set-title" onClick={event => event.stopPropagation()}>
-        <button className="doctor-modal-close" onClick={() => setQuestionModalOpen(false)} aria-label="Close question set form"><Icon name="close" /></button>
-        <span className="doctor-modal-icon"><Icon name="note" size={21} /></span>
-        <p className="doctor-eyebrow">REUSABLE QUESTIONS · PREVIEW</p><h2 id="question-set-title">Edit general questions</h2>
-        <p className="doctor-modal-description">Update the questions in your one reusable list. Add one question per line.</p>
-        <form className="doctor-schedule-form doctor-question-editor" onSubmit={saveQuestionSet}>
-          <label>Questions<textarea data-preserve-text value={questionSetText} onChange={event => setQuestionSetText(event.target.value)} rows="6" placeholder={'When did this begin?\nWhat makes it better or worse?'} required /></label>
-          <div className="doctor-schedule-actions"><button type="button" onClick={() => setQuestionModalOpen(false)}>Cancel</button><button type="submit">Save questions <Icon name="check" size={15} /></button></div>
-        </form>
-      </section>
-    </div>}
+          {activeView === 'overview' && (
+            <div className="doctor-overview-grid">
+              <section className="doctor-overview-cases">
+                <div className="doctor-section-heading">
+                  <div>
+                    <h2>Recent completed cases</h2>
+                    <p>{cases.length} {cases.length === 1 ? 'case' : 'cases'} from your connected patients</p>
+                  </div>
+                  <button type="button" className="doctor-text-button" onClick={() => setActiveView('messages')}>
+                    View cases <Icon name="arrow" />
+                  </button>
+                </div>
+                {cases.length > 0 ? (
+                  <div className="doctor-overview-list">
+                    {cases.slice(0, 5).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="doctor-overview-case"
+                        onClick={() => {
+                          setSelectedConversationId(item.id)
+                          setActiveView('messages')
+                        }}
+                      >
+                        <span className="doctor-patient-avatar">
+                          {patientName(item.patient).slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="doctor-overview-case-copy">
+                          <strong data-preserve-text>{patientName(item.patient)}</strong>
+                          <span data-preserve-text>{item.summary}</span>
+                        </span>
+                        <small data-preserve-text>{formatDateTime(item.completed_at || item.created_at, locale)}</small>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="doctor-empty-panel">
+                    <Icon name="messages" />
+                    <h3>No completed cases yet</h3>
+                    <p>When a connected patient completes an interview, their case will appear here.</p>
+                  </div>
+                )}
+              </section>
 
-    {selectedFile && <div className="doctor-modal-backdrop" role="presentation" onClick={() => setSelectedFile(null)}>
-      <section className="doctor-file-modal" role="dialog" aria-modal="true" aria-labelledby="file-title" onClick={event => event.stopPropagation()}>
-        <button className="doctor-modal-close" onClick={() => setSelectedFile(null)} aria-label="Close file preview"><Icon name="close" /></button>
-        <div className={`doctor-file-art modal-art ${selectedFile.kind}`}><span className="doctor-file-paper"><i /><i /><i /><b>{selectedFile.kind === 'image' ? <Icon name="image" size={27} /> : 'RX'}</b></span></div>
-        <p className="doctor-eyebrow" data-preserve-text>SHARED BY {patient.name.toUpperCase()} · SAMPLE</p><h2 id="file-title" data-preserve-text>{selectedFile.title}</h2><p data-preserve-text>{selectedFile.type} · {selectedFile.date}</p>
-        <span className="doctor-file-modal-note">This placeholder preview does not contain a real patient record.</span>
-      </section>
-    </div>}
-  </div></LocalizedTree>
+              <section className="doctor-overview-cases">
+                <div className="doctor-section-heading">
+                  <div>
+                    <h2>Upcoming appointments</h2>
+                    <p>Your next scheduled patient visits</p>
+                  </div>
+                  <button type="button" className="doctor-text-button" onClick={() => setActiveView('appointments')}>
+                    View appointments <Icon name="arrow" />
+                  </button>
+                </div>
+                {appointments.length > 0 ? (
+                  <div className="doctor-overview-list">
+                    {appointments.slice(0, 4).map((item) => {
+                      const patient = patients.find((entry) => entry.user_id === item.patient_id)
+                      return (
+                        <div className="doctor-overview-case" key={item.id}>
+                          <span className="doctor-patient-avatar appointment-avatar"><Icon name="calendar" /></span>
+                          <span className="doctor-overview-case-copy">
+                            <strong data-preserve-text>{patientName(patient)}</strong>
+                            <span>{appointmentTypes[item.visit_type] || item.visit_type}</span>
+                          </span>
+                          <small data-preserve-text>{formatDateTime(item.scheduled_at, locale)}</small>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="doctor-empty-panel">
+                    <Icon name="calendar" />
+                    <h3>No upcoming appointments</h3>
+                    <p>Appointments you schedule for connected patients will appear here.</p>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeView === 'patients' && (
+            <section className="doctor-directory">
+              {patients.length > 0 ? patients.map((patient) => {
+                const latestCase = cases.find((item) => item.user_id === patient.user_id)
+                const initials = patientName(patient)
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((part) => part[0])
+                  .join('')
+                  .toUpperCase()
+
+                return (
+                  <article className="doctor-directory-card" key={patient.user_id}>
+                    <span className="doctor-patient-avatar">{initials}</span>
+                    <div className="doctor-directory-copy">
+                      <h2 data-preserve-text>{patientName(patient)}</h2>
+                      <p data-preserve-text>
+                        {[patient.age ? `${patient.age} years` : null, patient.gender]
+                          .filter(Boolean)
+                          .join(' · ') || 'Patient profile'}
+                      </p>
+                      <span data-preserve-text>
+                        {latestCase
+                          ? `Latest case: ${formatDateTime(latestCase.completed_at || latestCase.created_at, locale)}`
+                          : 'No completed case yet'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="doctor-text-button"
+                      disabled={!latestCase}
+                      onClick={() => {
+                        if (!latestCase) return
+                        setSelectedConversationId(latestCase.id)
+                        setActiveView('messages')
+                      }}
+                    >
+                      {latestCase ? 'Open latest case' : 'Waiting for case'} <Icon name="arrow" />
+                    </button>
+                  </article>
+                )
+              }) : (
+                <div className="doctor-empty-panel">
+                  <Icon name="patients" />
+                  <h3>No connected patients</h3>
+                  <p>Patients who choose you during onboarding will appear in this list.</p>
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeView === 'messages' && (
+            <div className="doctor-messages-workspace">
+              <section className="doctor-case-list">
+                <div className="doctor-case-list-heading">
+                  <h2>Completed cases</h2>
+                  <span>{cases.length}</span>
+                </div>
+                {cases.length > 0 ? cases.map((item) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className={`doctor-case-list-item${selectedConversationId === item.id ? ' active' : ''}`}
+                    onClick={() => setSelectedConversationId(item.id)}
+                  >
+                    <strong data-preserve-text>{patientName(item.patient)}</strong>
+                    <span data-preserve-text>{item.summary}</span>
+                    <small data-preserve-text>{formatDateTime(item.completed_at || item.created_at, locale)}</small>
+                  </button>
+                )) : (
+                  <div className="doctor-case-list-empty">
+                    <p>Completed patient cases will appear here.</p>
+                  </div>
+                )}
+              </section>
+
+              <section className="doctor-case-conversation">
+                {selectedCase ? (
+                  <>
+                    <div className="doctor-case-conversation-heading">
+                      <div>
+                        <h2 data-preserve-text>{patientName(selectedCase.patient)}</h2>
+                        <p>Completed case · <span data-preserve-text>{formatDateTime(selectedCase.completed_at || selectedCase.created_at, locale)}</span></p>
+                      </div>
+                    </div>
+                    <div className="doctor-case-summary">
+                      <h3>Case summary</h3>
+                      <p data-preserve-text>{selectedCase.summary}</p>
+                    </div>
+                    <div className="doctor-message-thread" aria-live="polite">
+                      {caseMessages.length > 0 ? caseMessages.map((message) => (
+                        <article
+                          className={`doctor-message${message.role === 'doctor' ? ' from-doctor' : ''}`}
+                          key={message.id}
+                        >
+                          <div>
+                            <strong data-preserve-text>
+                              {message.role === 'doctor'
+                                ? 'You'
+                                : message.role === 'patient'
+                                  ? patientName(selectedCase.patient)
+                                  : 'HomeoCliniQ assistant'}
+                            </strong>
+                            <small>{formatDateTime(message.created_at, locale)}</small>
+                          </div>
+                          <p data-preserve-text>{message.content}</p>
+                        </article>
+                      )) : (
+                        <p className="doctor-message-empty">No messages in this case yet.</p>
+                      )}
+                    </div>
+                    <form className="doctor-reply-form" onSubmit={sendDoctorMessage}>
+                      <label htmlFor="doctor-reply">Send a message to the patient</label>
+                      <div>
+                        <textarea
+                          id="doctor-reply"
+                          value={messageDraft}
+                          onChange={(event) => setMessageDraft(event.target.value)}
+                          placeholder="Write a follow-up message…"
+                          rows={2}
+                          required
+                        />
+                        <button type="submit" disabled={isSendingMessage || !messageDraft.trim()}>
+                          <Icon name="send" />
+                          {isSendingMessage ? 'Sending…' : 'Send'}
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                ) : (
+                  <div className="doctor-empty-panel">
+                    <Icon name="messages" />
+                    <h3>Select a completed case</h3>
+                    <p>Choose a case from the list to review the interview and message the patient.</p>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeView === 'appointments' && (
+            <section className="doctor-appointments">
+              {appointments.length > 0 ? appointments.map((item) => {
+                const patient = patients.find((entry) => entry.user_id === item.patient_id)
+                return (
+                  <article className="doctor-appointment-card" key={item.id}>
+                    <span className="doctor-appointment-icon"><Icon name="calendar" /></span>
+                    <div className="doctor-appointment-details">
+                      <h2 data-preserve-text>{patientName(patient)}</h2>
+                      <p data-preserve-text>{formatDateTime(item.scheduled_at, locale)}</p>
+                      <span>
+                        {appointmentTypes[item.visit_type] || item.visit_type}
+                        {item.duration_minutes ? ` · ${item.duration_minutes} minutes` : ''}
+                      </span>
+                      {item.notes && <small data-preserve-text>{item.notes}</small>}
+                    </div>
+                    <span className="doctor-appointment-status">Upcoming</span>
+                  </article>
+                )
+              }) : (
+                <div className="doctor-empty-panel">
+                  <Icon name="calendar" />
+                  <h3>No upcoming appointments</h3>
+                  <p>
+                    {patients.length > 0
+                      ? 'Schedule an appointment with one of your connected patients to get started.'
+                      : 'A patient must connect to you before you can schedule an appointment.'}
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeView === 'questions' && (
+            <section className="doctor-question-set">
+              <div className="doctor-question-set-heading">
+                <div>
+                  <h2>General interview questions</h2>
+                  <p>These questions help gather general context during the patient interview.</p>
+                </div>
+                <button type="button" className="doctor-add-question" onClick={addQuestion}>
+                  <Icon name="plus" /> Add question
+                </button>
+              </div>
+              {questionSet.length > 0 ? questionSet.map((question, index) => (
+                <div className="doctor-question-row" key={`question-${index}`}>
+                  <span>{String(index + 1).padStart(2, '0')}</span>
+                  <input
+                    aria-label={`Question ${index + 1}`}
+                    value={question}
+                    onChange={(event) => updateQuestion(index, event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeQuestion(index)}
+                    aria-label={`Remove question ${index + 1}`}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </div>
+              )) : (
+                <div className="doctor-empty-panel">
+                  <Icon name="questions" />
+                  <h3>No general questions</h3>
+                  <p>Add a question to build your interview set.</p>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      </main>
+
+      {scheduleOpen && (
+        <div className="doctor-modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setScheduleOpen(false)
+        }}>
+          <section
+            className="doctor-schedule-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="doctor-schedule-title"
+          >
+            <div className="doctor-schedule-modal-heading">
+              <div>
+                <p className="doctor-eyebrow">APPOINTMENTS</p>
+                <h2 id="doctor-schedule-title">Schedule an appointment</h2>
+              </div>
+              <button
+                type="button"
+                className="doctor-notification-close"
+                onClick={() => setScheduleOpen(false)}
+                aria-label="Close appointment form"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+
+            <form className="doctor-schedule-form" onSubmit={scheduleAppointment}>
+              <label>
+                Patient
+                <select
+                  value={schedulePatientId}
+                  onChange={(event) => setSchedulePatientId(event.target.value)}
+                  required
+                >
+                  {patients.map((patient) => (
+                    <option value={patient.user_id} key={patient.user_id} data-preserve-text>
+                      {patientName(patient)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="doctor-schedule-form-row">
+                <label>
+                  Date
+                  <input
+                    type="date"
+                    min={localDateValue()}
+                    value={scheduleDate}
+                    onChange={(event) => setScheduleDate(event.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Time
+                  <input
+                    type="time"
+                    value={scheduleTime}
+                    onChange={(event) => setScheduleTime(event.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+
+              <div className="doctor-schedule-form-row">
+                <label>
+                  Visit type
+                  <select value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}>
+                    {Object.entries(appointmentTypes).map(([value, label]) => (
+                      <option value={value} key={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Duration
+                  <select value={scheduleDuration} onChange={(event) => setScheduleDuration(event.target.value)}>
+                    <option value="30">30 minutes</option>
+                    <option value="45">45 minutes</option>
+                    <option value="60">60 minutes</option>
+                  </select>
+                </label>
+              </div>
+
+              <label>
+                Notes <span>(optional)</span>
+                <textarea
+                  value={scheduleNotes}
+                  onChange={(event) => setScheduleNotes(event.target.value)}
+                  rows={3}
+                  placeholder="Add any useful appointment details"
+                />
+              </label>
+
+              <div className="doctor-schedule-modal-actions">
+                <button type="button" className="doctor-cancel-button" onClick={() => setScheduleOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="doctor-schedule-button" disabled={isSavingAppointment}>
+                  <Icon name="calendar" />
+                  {isSavingAppointment ? 'Scheduling…' : 'Schedule appointment'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+    </LocalizedTree>
+  )
 }

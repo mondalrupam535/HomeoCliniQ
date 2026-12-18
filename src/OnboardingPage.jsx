@@ -18,6 +18,8 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
   const isDoctor = role === 'doctor'
   const [authUser, setAuthUser] = useState(null)
   const [patientProfile, setPatientProfile] = useState(null)
+  const [doctorProfile, setDoctorProfile] = useState(null)
+  const [doctors, setDoctors] = useState([])
   const [avatarUrl, setAvatarUrl] = useState('')
   const [avatarFile, setAvatarFile] = useState(null)
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState('')
@@ -48,12 +50,32 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
       }
       if (!active) return
       setAuthUser(user)
-      if (!isDoctor) {
+      if (isDoctor) {
         const { data, error: profileError } = await supabase
-          .from('patient_profiles')
-          .select('*')
+          .from('doctor_profiles')
+          .select('user_id, display_name, clinic_name, chamber_address, contact_phone, contact_email')
           .eq('user_id', user.id)
           .maybeSingle()
+        if (profileError) {
+          setNotice(`Could not load your doctor profile: ${profileError.message}`)
+        } else if (active) {
+          setDoctorProfile(data)
+        }
+      } else {
+        const [profileResult, doctorsResult] = await Promise.all([
+          supabase.from('patient_profiles').select('*').eq('user_id', user.id).maybeSingle(),
+          supabase.from('doctor_profiles')
+            .select('user_id, display_name, clinic_name')
+            .eq('is_active', true)
+            .order('display_name')
+        ])
+        if (!active) return
+        if (doctorsResult.error) {
+          setNotice(`Could not load available doctors: ${doctorsResult.error.message}`)
+        } else {
+          setDoctors(doctorsResult.data || [])
+        }
+        const { data, error: profileError } = profileResult
         if (profileError) {
           setNotice(`Could not load your profile: ${profileError.message}`)
         } else {
@@ -109,6 +131,29 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
       setNotice('Sign in before saving your profile.')
       return
     }
+    if (isDoctor) {
+      const formData = new FormData(event.currentTarget)
+      const doctor = {
+        user_id: authUser.id,
+        display_name: authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Doctor',
+        clinic_name: String(formData.get('clinicName') || '').trim(),
+        chamber_address: String(formData.get('chamberAddress') || '').trim(),
+        contact_phone: String(formData.get('phone') || '').trim(),
+        contact_email: String(formData.get('email') || '').trim() || null,
+        updated_at: new Date().toISOString()
+      }
+      setIsSaving(true)
+      setNotice('')
+      try {
+        const { error } = await supabase.from('doctor_profiles').upsert(doctor, { onConflict: 'user_id' })
+        if (error) throw error
+        window.location.href = '/doctor-dashboard'
+      } catch (error) {
+        setNotice(`Could not save your doctor profile: ${error.message}`)
+        setIsSaving(false)
+      }
+      return
+    }
     if (!isDoctor) {
       const formData = new FormData(event.currentTarget)
       const previousAvatarPath = patientProfile?.avatar_path || null
@@ -120,7 +165,7 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
         gender: String(formData.get('gender') || 'prefer-not-to-say'),
         height_cm: formData.get('height') ? Number(formData.get('height')) : null,
         weight_kg: formData.get('weight') ? Number(formData.get('weight')) : null,
-        doctor_id: String(formData.get('doctorId') || ''),
+        connected_doctor_id: String(formData.get('doctorId') || ''),
         updated_at: new Date().toISOString()
       }
       setIsSaving(true)
@@ -167,7 +212,6 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
       window.location.href = '/dashboard'
       return
     }
-    window.location.href = '/doctor-dashboard'
   }
 
   const patientName = patientProfile?.full_name || authUser?.user_metadata?.full_name || ''
@@ -210,24 +254,24 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
             : 'These details help personalise your check-up experience.'}</p>
         </div>
 
-        <form className="onboarding-form" onSubmit={handleSubmit}>
+        <form key={isDoctor ? doctorProfile?.user_id || 'doctor-profile' : patientProfile?.user_id || 'patient-profile'} className="onboarding-form" onSubmit={handleSubmit}>
           {isLoading ? <p role="status">Loading your account…</p> : isDoctor ? <>
             <label>
               Clinic or chamber name
-              <input name="clinicName" type="text" autoComplete="organization" placeholder="e.g. Greenview Clinic" required />
+              <input name="clinicName" type="text" autoComplete="organization" defaultValue={doctorProfile?.clinic_name || ''} placeholder="e.g. Greenview Clinic" required />
             </label>
             <label>
               Chamber address
-              <textarea name="chamberAddress" autoComplete="street-address" rows="3" placeholder="Street address, area, and nearby landmark" required />
+              <textarea name="chamberAddress" autoComplete="street-address" rows="3" defaultValue={doctorProfile?.chamber_address || ''} placeholder="Street address, area, and nearby landmark" required />
             </label>
             <div className="onboarding-field-grid">
               <label>
                 Contact phone
-                <input name="phone" type="tel" autoComplete="tel" placeholder="Phone number" required />
+                <input name="phone" type="tel" autoComplete="tel" defaultValue={doctorProfile?.contact_phone || ''} placeholder="Phone number" required />
               </label>
               <label>
-                Contact email
-                <input name="email" type="email" autoComplete="email" placeholder="Clinic email" required />
+                Contact email <span className="optional">(optional)</span>
+                <input name="email" type="email" autoComplete="email" defaultValue={doctorProfile?.contact_email || ''} placeholder="Clinic email" />
               </label>
             </div>
           </> : <>
@@ -264,11 +308,11 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
             </label>
             <label>
               Doctor to connect with
-              <select name="doctorId" defaultValue={patientProfile?.doctor_id || ''} required>
-                <option value="" disabled>Select a doctor</option>
-                <option value="preview-doctor">Demo doctor profile (preview only)</option>
+              <select name="doctorId" defaultValue={patientProfile?.connected_doctor_id || ''} required>
+                <option value="" disabled>{doctors.length ? 'Select a doctor' : 'No doctors available yet'}</option>
+                {doctors.map(doctor => <option value={doctor.user_id} key={doctor.user_id}>{doctor.display_name} · {doctor.clinic_name}</option>)}
               </select>
-              <span className="onboarding-field-help">Real doctor profiles will appear here once the doctor directory is connected.</span>
+              <span className="onboarding-field-help">{doctors.length ? 'Choose the doctor who should receive your completed case.' : 'Doctor profiles will appear here after doctors complete their practice setup.'}</span>
             </label>
             <div className="onboarding-field-grid">
               <label>

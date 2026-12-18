@@ -30,6 +30,19 @@ function formatDate(value) {
   return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+function formatDateTime(value, locale) {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return 'Date unavailable'
+  return new Intl.DateTimeFormat(locale || 'en', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
+
+function getAppointmentTypeLabel(type) {
+  if (type === 'video_consultation') return 'Video consultation'
+  if (type === 'clinic_visit') return 'Clinic visit'
+  if (type === 'phone_consultation') return 'Phone consultation'
+  return type || 'Appointment'
+}
+
 function getGalleryFileType(mimeType = '', fileName = '') {
   const normalizedMimeType = String(mimeType || '').toLowerCase()
   if (normalizedMimeType.startsWith('image/')) return 'image'
@@ -274,6 +287,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [uploads, setUploads] = useState([])
   const [notice, setNotice] = useState('')
   const [notificationAnchor, setNotificationAnchor] = useState('')
+  const [doctorNotifications, setDoctorNotifications] = useState([])
+  const [upcomingAppointments, setUpcomingAppointments] = useState([])
+  const [notificationLoading, setNotificationLoading] = useState(false)
+  const [notificationError, setNotificationError] = useState('')
   const [selectedUpload, setSelectedUpload] = useState(null)
   const [chatHistory, setChatHistory] = useState([])
   const [activeHistory, setActiveHistory] = useState(null)
@@ -517,6 +534,149 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       subscription?.unsubscribe()
     }
   }, [previewMode])
+
+  useEffect(() => {
+    if (previewMode || !authUser?.id || !supabase) {
+      setDoctorNotifications([])
+      setUpcomingAppointments([])
+      setNotificationLoading(false)
+      return undefined
+    }
+
+    let active = true
+    let channel
+
+    const refreshNotifications = async () => {
+      setNotificationLoading(true)
+      try {
+        const [notificationsResult, appointmentsResult] = await Promise.all([
+          supabase
+            .from('doctor_notifications')
+            .select('id, notification_type, title, body, created_at, read_at')
+            .eq('recipient_user_id', authUser.id)
+            .eq('notification_type', 'doctor_message')
+            .order('created_at', { ascending: false })
+            .limit(30),
+          supabase
+            .from('appointments')
+            .select('id, scheduled_at, duration_minutes, visit_type, notes')
+            .eq('patient_id', authUser.id)
+            .eq('status', 'scheduled')
+            .gte('scheduled_at', new Date().toISOString())
+            .order('scheduled_at')
+            .limit(20),
+        ])
+
+        if (notificationsResult.error) throw notificationsResult.error
+        if (appointmentsResult.error) throw appointmentsResult.error
+        if (!active) return
+
+        setDoctorNotifications(notificationsResult.data || [])
+        setUpcomingAppointments(appointmentsResult.data || [])
+        setNotificationError('')
+      } catch (error) {
+        if (active) setNotificationError(error.message || 'Could not load doctor messages and appointments.')
+      } finally {
+        if (active) setNotificationLoading(false)
+      }
+    }
+
+    void refreshNotifications()
+    channel = supabase
+      .channel(`patient-notifications-${authUser.id}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'doctor_notifications',
+        filter: `recipient_user_id=eq.${authUser.id}`,
+      }, () => {
+        refreshNotifications()
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'appointments',
+        filter: `patient_id=eq.${authUser.id}`,
+      }, () => {
+        refreshNotifications()
+      })
+      .subscribe(status => {
+        if (active && (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
+          setNotificationError('Live updates are unavailable. Refresh the page to check for new activity.')
+        }
+      })
+
+    return () => {
+      active = false
+      if (channel) supabase.removeChannel(channel)
+    }
+  }, [authUser?.id, previewMode])
+
+  useEffect(() => {
+    if (previewMode || !authUser?.id || !supabase || upcomingAppointments.length === 0) {
+      return undefined
+    }
+
+    let active = true
+    const nextAppointmentAt = new Date(upcomingAppointments[0].scheduled_at).getTime()
+    const delay = Math.min(
+      Math.max(1000, nextAppointmentAt - Date.now() + 1000),
+      2147483647
+    )
+    const timeout = window.setTimeout(async () => {
+      const { data, error } = await supabase
+        .from('appointments')
+        .select('id, scheduled_at, duration_minutes, visit_type, notes')
+        .eq('patient_id', authUser.id)
+        .eq('status', 'scheduled')
+        .gte('scheduled_at', new Date().toISOString())
+        .order('scheduled_at')
+        .limit(20)
+
+      if (!active) return
+      if (error) {
+        setNotificationError(error.message || 'Could not refresh upcoming appointments.')
+        return
+      }
+      setUpcomingAppointments(data || [])
+    }, delay)
+
+    return () => {
+      active = false
+      window.clearTimeout(timeout)
+    }
+  }, [authUser?.id, previewMode, upcomingAppointments])
+
+  useEffect(() => {
+    if (!notificationAnchor || previewMode || !authUser?.id || !supabase) return undefined
+    const unreadIds = doctorNotifications.filter(item => !item.read_at).map(item => item.id)
+    if (unreadIds.length === 0) return undefined
+
+    let active = true
+    const markAsRead = async () => {
+      const readAt = new Date().toISOString()
+      const { error } = await supabase
+        .from('doctor_notifications')
+        .update({ read_at: readAt })
+        .eq('recipient_user_id', authUser.id)
+        .in('id', unreadIds)
+        .is('read_at', null)
+
+      if (!active) return
+      if (error) {
+        setNotificationError(error.message || 'Could not mark doctor messages as read.')
+        return
+      }
+      setDoctorNotifications(current => current.map(item => (
+        unreadIds.includes(item.id) ? { ...item, read_at: readAt } : item
+      )))
+    }
+
+    void markAsRead()
+    return () => {
+      active = false
+    }
+  }, [notificationAnchor, doctorNotifications, authUser?.id, previewMode])
 
   const saveMessage = async (conversationId, role, content) => {
     if (previewMode) throw new Error('Chat is unavailable in read-only preview mode.')
@@ -1234,7 +1394,39 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       <h2 id="patient-notifications-title">Notifications</h2>
       <button className="dash-icon-button" aria-label="Close notifications" onClick={() => setNotificationAnchor('')}><Icon name="close" size={16} /></button>
     </div>
-    <p className="dash-notification-empty" role="status">No messages or appointments from a doctor yet.</p>
+    {notificationError && <p className="dash-notification-error" role="alert" data-preserve-text>{notificationError}</p>}
+    {notificationLoading && <p className="dash-notification-empty" role="status">Checking for updates…</p>}
+    {!notificationLoading && !notificationError && previewMode && (
+      <p className="dash-notification-empty" role="status">No messages or appointments from a doctor yet.</p>
+    )}
+    {!notificationLoading && !previewMode && upcomingAppointments.length > 0 && (
+      <section className="dash-notification-section">
+        <h3>Upcoming appointments</h3>
+        {upcomingAppointments.map(appointment => (
+          <article className="dash-notification-item" key={appointment.id}>
+            <strong>{getAppointmentTypeLabel(appointment.visit_type)}</strong>
+            <span data-preserve-text>{formatDateTime(appointment.scheduled_at, locale)}</span>
+            {appointment.notes && <small data-preserve-text>{appointment.notes}</small>}
+          </article>
+        ))}
+      </section>
+    )}
+    {!notificationLoading && !previewMode && doctorNotifications.length > 0 && (
+      <section className="dash-notification-section">
+        <h3>Messages from your doctor</h3>
+        {doctorNotifications.map(notification => (
+          <article className="dash-notification-item" key={notification.id}>
+            <strong data-preserve-text>{notification.title}</strong>
+            <span data-preserve-text>{notification.body}</span>
+            <small data-preserve-text>{formatDateTime(notification.created_at, locale)}</small>
+          </article>
+        ))}
+      </section>
+    )}
+    {!notificationLoading && !previewMode && !notificationError
+      && upcomingAppointments.length === 0 && doctorNotifications.length === 0 && (
+        <p className="dash-notification-empty" role="status">No messages or appointments from a doctor yet.</p>
+      )}
   </div>
   const profileCardContent = <>
     <span className="dash-avatar" aria-hidden="true">
@@ -1519,7 +1711,24 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       </div>
       <div className="dash-next-card dash-scroll-reveal">
         <div className="dash-card-heading"><span className="dash-mini-icon"><Icon name="calendar" size={16} /></span><span><strong>Appointments</strong><small>Upcoming</small></span></div>
-        <p className="dash-muted-copy">No appointments scheduled.</p>
+        {upcomingAppointments.length > 0 ? (
+          <>
+            <p className="dash-muted-copy" data-preserve-text>
+              {formatDateTime(upcomingAppointments[0].scheduled_at, locale)}
+              {' · '}
+              {getAppointmentTypeLabel(upcomingAppointments[0].visit_type)}
+            </p>
+            {upcomingAppointments.length > 1 && (
+              <p className="dash-appointment-state" data-preserve-text>
+                +{upcomingAppointments.length - 1} more upcoming {upcomingAppointments.length === 2 ? 'appointment' : 'appointments'}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="dash-muted-copy">
+            {notificationLoading ? 'Checking for appointments…' : 'No appointments scheduled.'}
+          </p>
+        )}
       </div>
       <div className="dash-progress-card dash-scroll-reveal">
         <p className="dash-eyebrow">RECENT CASE</p><div className="dash-progress-head"><strong>{latestConversation?.title || 'No conversations yet'}</strong><span>{latestConversation ? getConversationState(latestConversation.status) : 'Ready'}</span></div>

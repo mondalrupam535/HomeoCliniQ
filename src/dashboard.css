@@ -337,6 +337,8 @@ a.dash-profile:focus-visible {
   top: calc(100% + 10px);
   right: 0;
   width: min(320px, calc(100vw - 32px));
+  max-height: min(70vh, 500px);
+  overflow: auto;
   padding: 16px;
   border: 1px solid #e0ebe8;
   border-radius: 16px;
@@ -369,6 +371,50 @@ a.dash-profile:focus-visible {
   color: #829493;
   font-size: .75rem;
   line-height: 1.5;
+}
+
+.dash-notification-error {
+  margin: 12px 0;
+  color: #9d584a;
+  font-size: .71rem;
+  line-height: 1.5;
+}
+
+.dash-notification-section {
+  display: grid;
+  gap: 7px;
+  margin-top: 15px;
+}
+
+.dash-notification-section h3 {
+  margin: 0 0 1px;
+  color: #54706f;
+  font-size: .71rem;
+}
+
+.dash-notification-item {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #edf2f0;
+  border-radius: 10px;
+  background: #fbfdfc;
+}
+
+.dash-notification-item strong {
+  color: #496769;
+  font-size: .71rem;
+}
+
+.dash-notification-item span,
+.dash-notification-item small {
+  color: #819392;
+  font-size: .64rem;
+  line-height: 1.45;
+}
+
+.dash-notification-item small {
+  color: #a0adab;
 }
 
 .dash-content {
