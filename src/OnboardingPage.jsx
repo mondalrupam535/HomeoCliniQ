@@ -303,7 +303,6 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
             </div>
           </>}
 
-          {!isDoctor && <p className="onboarding-preview-note">Your profile is saved to your Supabase account. Basic profile details are also used to skip repeated demographic questions in the clinical interview.</p>}
           {notice && <p className="onboarding-notice" role="status">{notice}</p>}
           <div className="onboarding-actions">
             <a href={patientProfile ? '/dashboard' : `/signup?role=${role}`}>{patientProfile ? 'Cancel' : 'Back'}</a>

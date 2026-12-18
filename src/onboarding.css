@@ -48,7 +48,6 @@ body.onboarding-body{padding:0}
 .onboarding-unit-input input{padding-right:46px}
 .onboarding-unit-input>span{position:absolute;top:50%;right:15px;transform:translateY(-50%);color:#849497;font-size:.85rem;font-weight:500}
 .optional{color:#93a1a4;font-weight:400}
-.onboarding-preview-note{padding:12px 14px;border-radius:12px;background:#f0f7f6;color:#648087;font-size:.84rem;line-height:1.5}
 .onboarding-actions{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:2px}
 .onboarding-actions>a{color:var(--deep);font-size:.92rem;font-weight:600}
 .onboarding-actions>a:hover{text-decoration:underline}
