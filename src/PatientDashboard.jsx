@@ -682,7 +682,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setMessages([firstMessage])
       await saveMessage(conversation.id, 'assistant', reply.text)
       await updateConversation(result.status, { summary: reply.summary })
-      await refreshChatHistory()
+      void refreshChatHistory().catch(error => {
+        console.warn('Could not refresh chat history after starting the interview.', error)
+      })
       setNotice(cleanupWarning)
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
@@ -769,13 +771,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     setIsLoading(true)
     setNotice('')
     let patientMessageSaved = false
+    const isFirstPatientAnswer = !messages.some(message => message.from === 'patient')
     try {
-      const isFirstPatientAnswer = !messages.some(message => message.from === 'patient')
       await saveMessage(conversationIdRef.current, 'patient', text)
       patientMessageSaved = true
-      if (isFirstPatientAnswer) {
-        await updateConversation('active', { title: text.slice(0, 64) || 'New consultation' })
-      }
       setMessages(current => [...current, { id: Date.now(), from: 'patient', text }])
       setDraft('')
       const result = await requestClinicalApi(`/api/v1/sessions/${encodeURIComponent(sessionId)}/responses`, {
@@ -793,7 +792,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         summary: reply.summary,
         title: isFirstPatientAnswer ? text.slice(0, 64) || 'New consultation' : undefined
       })
-      await refreshChatHistory()
+      void refreshChatHistory().catch(error => {
+        console.warn('Could not refresh chat history after the interview response.', error)
+      })
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
         const messageSaveFailed = error.message.startsWith('Could not save this chat message:')
@@ -805,7 +806,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         setSessionStatus('error')
         setNotice(`Could not continue the interview: ${error.message}`)
         try {
-          await updateConversation('error')
+          await updateConversation('error', {
+            title: isFirstPatientAnswer ? text.slice(0, 64) || 'New consultation' : undefined
+          })
         } catch (saveError) {
           setNotice(`Could not continue the interview: ${error.message} ${saveError.message}`)
         }
