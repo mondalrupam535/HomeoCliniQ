@@ -149,13 +149,34 @@ function Icon({ name, size = 18 }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icons[name]}</svg>
 }
 
+async function fetchClinicalApi(path, options = {}) {
+  if (!supabase) {
+    throw new Error('Sign in before starting a clinical interview.')
+  }
+
+  const { data: { session }, error } = await supabase.auth.getSession()
+  if (error) {
+    throw new Error(`Could not verify your sign-in session: ${error.message}`)
+  }
+  if (!session?.access_token) {
+    throw new Error('Your sign-in session has expired. Please sign in again.')
+  }
+
+  const headers = new Headers(options.headers)
+  headers.set('Authorization', `Bearer ${session.access_token}`)
+  return fetch(path, { ...options, headers })
+}
+
 async function requestClinicalApi(path, options) {
   let response
   try {
-    response = await fetch(path, options)
+    response = await fetchClinicalApi(path, options)
   } catch (error) {
     if (options?.signal?.aborted) throw error
-    throw new Error(`Could not reach the local clinical API at 127.0.0.1:8000. ${error.message}`)
+    if (error instanceof TypeError) {
+      throw new Error(`Could not reach the clinical interview service. ${error.message}`)
+    }
+    throw error
   }
 
   const body = await response.text()
@@ -167,17 +188,17 @@ async function requestClinicalApi(path, options) {
       if (error instanceof SyntaxError && !response.ok) {
         result = null
       } else {
-        throw new Error('The local clinical API returned invalid JSON.')
+        throw new Error('The clinical interview service returned invalid JSON.')
       }
     }
   }
 
   if (!response.ok) {
     const detail = result && typeof result.detail === 'string' ? result.detail : ''
-    throw new Error(detail || `The local clinical API returned HTTP ${response.status}.`)
+    throw new Error(detail || `The clinical interview service returned HTTP ${response.status}.`)
   }
   if (!result || typeof result !== 'object' || Array.isArray(result)) {
-    throw new Error('The local clinical API returned an invalid response.')
+    throw new Error('The clinical interview service returned an invalid response.')
   }
   return result
 }
@@ -196,7 +217,7 @@ function getInterviewReply(result) {
   if (result.status === 'completed' && typeof result.summary === 'string' && result.summary.trim()) {
     return { text: `Interview complete. Case summary (not a diagnosis):\n\n${result.summary}`, summary: result.summary, suggestions: [] }
   }
-  throw new Error('The local clinical API returned no next question or completion message.')
+  throw new Error('The clinical interview service returned no next question or completion message.')
 }
 
 function getQuestionSuggestions(question) {
@@ -594,7 +615,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       sessionIdRef.current = ''
       setSessionId('')
       try {
-        const response = await fetch(`/api/v1/sessions/${encodeURIComponent(previousSessionId)}`, {
+        const response = await fetchClinicalApi(`/api/v1/sessions/${encodeURIComponent(previousSessionId)}`, {
           method: 'DELETE'
         })
         if (!response.ok && response.status !== 404) {
@@ -615,10 +636,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         signal: controller.signal
       })
       if (typeof result.session_id !== 'string' || !result.session_id) {
-        throw new Error('The local clinical API did not return an interview session ID.')
+        throw new Error('The clinical interview service did not return an interview session ID.')
       }
       if (controller.signal.aborted || !mountedRef.current) {
-        void fetch(`/api/v1/sessions/${encodeURIComponent(result.session_id)}`, { method: 'DELETE' })
+        void fetchClinicalApi(`/api/v1/sessions/${encodeURIComponent(result.session_id)}`, { method: 'DELETE' })
+          .catch(error => console.warn('Could not close the unused clinical interview session.', error))
         return
       }
       const { data: conversation, error: conversationError } = await supabase.from('conversations')
@@ -631,7 +653,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         .select('id')
         .single()
       if (conversationError) {
-        void fetch(`/api/v1/sessions/${encodeURIComponent(result.session_id)}`, { method: 'DELETE' })
+        void fetchClinicalApi(`/api/v1/sessions/${encodeURIComponent(result.session_id)}`, { method: 'DELETE' })
+          .catch(error => console.warn('Could not close the unsaved clinical interview session.', error))
         throw new Error(`Could not save this conversation: ${conversationError.message}`)
       }
       conversationIdRef.current = conversation.id
@@ -696,7 +719,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       }
       const currentSessionId = sessionIdRef.current
       if (currentSessionId) {
-        void fetch(`/api/v1/sessions/${encodeURIComponent(currentSessionId)}`, { method: 'DELETE', keepalive: true })
+        void fetchClinicalApi(`/api/v1/sessions/${encodeURIComponent(currentSessionId)}`, { method: 'DELETE', keepalive: true })
           .then(response => {
             if (!response.ok && response.status !== 404) {
               console.warn(`Could not close clinical interview session (HTTP ${response.status}).`)
