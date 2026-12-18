@@ -260,6 +260,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [activeHistory, setActiveHistory] = useState(null)
   const [historyMessages, setHistoryMessages] = useState([])
   const [isHistoryLoading, setIsHistoryLoading] = useState(false)
+  const [conversationToDelete, setConversationToDelete] = useState(null)
+  const [conversationDeleteError, setConversationDeleteError] = useState('')
+  const [isDeletingConversation, setIsDeletingConversation] = useState(false)
   const [driveAuth, setDriveAuth] = useState(null)
   const [driveFolderId, setDriveFolderId] = useState('')
   const [isGoogleIdentityReady, setIsGoogleIdentityReady] = useState(false)
@@ -530,6 +533,46 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setNotice(`Could not load this conversation: ${error.message}`)
     } finally {
       setIsHistoryLoading(false)
+    }
+  }
+
+  const deleteConversation = async () => {
+    if (!conversationToDelete || !authUser) {
+      setConversationDeleteError('Your account is not available. Refresh the page and try again.')
+      return
+    }
+    if (
+      conversationToDelete.id === conversationIdRef.current
+      && (sessionStatus === 'active' || sessionStatus === 'connecting' || requestInFlightRef.current)
+    ) {
+      setConversationDeleteError('Finish or close the active interview before deleting its saved conversation.')
+      return
+    }
+
+    setIsDeletingConversation(true)
+    setConversationDeleteError('')
+    try {
+      const { data, error } = await supabase
+        .from('conversations')
+        .delete()
+        .eq('id', conversationToDelete.id)
+        .eq('user_id', authUser.id)
+        .select('id')
+        .maybeSingle()
+      if (error) throw error
+      if (!data) throw new Error('This conversation could not be found in your account.')
+
+      setChatHistory(current => current.filter(item => item.id !== conversationToDelete.id))
+      if (activeHistory?.id === conversationToDelete.id) {
+        setActiveHistory(null)
+        setHistoryMessages([])
+      }
+      setConversationToDelete(null)
+      setNotice('Conversation deleted.')
+    } catch (error) {
+      setConversationDeleteError(`Could not delete this conversation: ${error.message}`)
+    } finally {
+      setIsDeletingConversation(false)
     }
   }
 
@@ -1187,7 +1230,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
 
         {activeView === 'history' && <div className="dash-history-view dash-reveal">
           <div className="dash-history-panel">
-            {chatHistory.map(item => <button key={item.id} className={`dash-history-item dash-scroll-reveal ${activeHistory?.id === item.id ? 'selected' : ''}`} onClick={() => void openHistoryItem(item)}>
+            {chatHistory.map(item => <button key={item.id} className={`dash-history-item ${activeHistory?.id === item.id ? 'selected' : ''}`} onClick={() => void openHistoryItem(item)}>
               <span className="dash-history-icon"><Icon name="chat" /></span><span className="dash-history-copy"><strong data-preserve-text>{item.title}</strong><small data-preserve-text>{formatDate(item.created_at)} · {getConversationState(item.status)}</small></span><Icon name="arrow" size={16} />
             </button>)}
             {!chatHistory.length && <p className="dash-empty-state">{previewMode
@@ -1197,6 +1240,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
           <div className="dash-history-detail">
             {activeHistory ? <>
               <span className="dash-detail-icon"><Icon name="history" size={20} /></span><p className="dash-eyebrow">CASE OVERVIEW</p><h2 data-preserve-text>{activeHistory.title}</h2><p className="dash-history-description">Started {formatDate(activeHistory.created_at)}. This conversation is saved to your account.</p>
+              {!previewMode && <button className="dash-delete-button" onClick={() => {
+                setConversationDeleteError('')
+                setConversationToDelete(activeHistory)
+              }}>Delete conversation</button>}
               <div className="dash-case-status"><span className={activeHistory.status === 'completed' ? 'complete' : ''}><Icon name={activeHistory.status === 'completed' ? 'check' : 'history'} size={15} /></span><p><strong>{getConversationState(activeHistory.status)}</strong><small>{activeHistory.status === 'completed' ? 'A clinical interview summary is available.' : 'Your saved conversation transcript is shown below.'}</small></p></div>
               {activeHistory.summary && <div className="dash-summary-card"><strong>Case summary · Not a diagnosis</strong><p>{activeHistory.summary}</p></div>}
               <h3 className="dash-transcript-heading">Conversation</h3>
@@ -1256,6 +1303,23 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             : <div className="dash-modal-document"><Icon name="files" size={34} /><span>{selectedUpload.type === 'other' ? 'File ready' : 'File preview unavailable'}</span>{selectedUpload.src ? <a className="dash-modal-download" href={selectedUpload.src} download={selectedUpload.title}>Download file</a> : <small>Try closing and reopening this item.</small>}</div>}
         <p className="dash-eyebrow">HEALTH GALLERY · <span data-preserve-text>{selectedUpload.date}</span></p><h2 id="dash-modal-title" data-preserve-text>{selectedUpload.title}</h2><p data-preserve-text>{selectedUpload.detail}</p>
         <span className="dash-modal-preview-note">{selectedUpload.storageProvider === 'google_drive' ? 'Stored in your Google Drive. This app does not share gallery files with a doctor.' : 'Stored in your private account. This app does not share gallery files with a doctor.'}</span>
+      </div>
+    </div>}
+    {conversationToDelete && <div className="dash-modal-backdrop" role="presentation" onClick={() => {
+      if (!isDeletingConversation) setConversationToDelete(null)
+    }}>
+      <div className="dash-upload-modal dash-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="dash-delete-conversation-title" onClick={event => event.stopPropagation()}>
+        <button className="dash-modal-close" disabled={isDeletingConversation} onClick={() => setConversationToDelete(null)} aria-label="Close confirmation"><Icon name="close" /></button>
+        <p className="dash-eyebrow">CHAT HISTORY</p>
+        <h2 id="dash-delete-conversation-title">Delete this conversation?</h2>
+        <p>This permanently deletes the saved transcript and summary. This action cannot be undone.</p>
+        {conversationDeleteError && <p className="dash-delete-error" role="alert">{conversationDeleteError}</p>}
+        <div className="dash-delete-dialog-actions">
+          <button className="dash-delete-cancel" disabled={isDeletingConversation} onClick={() => setConversationToDelete(null)}>Cancel</button>
+          <button className="dash-delete-button" disabled={isDeletingConversation} onClick={() => void deleteConversation()}>
+            {isDeletingConversation ? 'Deleting…' : 'Delete conversation'}
+          </button>
+        </div>
       </div>
     </div>}
   </div></LocalizedTree>

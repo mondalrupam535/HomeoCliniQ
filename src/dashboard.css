@@ -2095,6 +2095,38 @@ a.dash-profile:focus-visible {
   cursor: wait;
 }
 
+.dash-delete-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.dash-delete-dialog-actions .dash-delete-button {
+  margin-top: 0;
+}
+
+.dash-delete-cancel {
+  margin-top: 0;
+  padding: 8px 11px;
+  border: 1px solid #dce8e4;
+  border-radius: 9px;
+  background: #fff;
+  color: #52716f;
+  font-size: .72rem;
+  font-weight: 650;
+}
+
+.dash-delete-cancel:disabled,
+.dash-modal-close:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.dash-delete-error {
+  color: #a64c43 !important;
+}
+
 .dash-auth-required {
   display: grid;
   place-content: center;
