@@ -139,7 +139,8 @@ body.doctor-dashboard-body {
   gap: 5px;
 }
 
-.doctor-nav button {
+.doctor-nav button,
+.doctor-nav a {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -155,16 +156,20 @@ body.doctor-dashboard-body {
 }
 
 .doctor-nav button:hover,
-.doctor-nav button.active {
+.doctor-nav button.active,
+.doctor-nav a:hover,
+.doctor-nav a:focus-visible {
   background: #e8f3f0;
   color: #287e7d;
 }
 
-.doctor-nav button.active {
+.doctor-nav button.active,
+.doctor-nav a {
   font-weight: 650;
 }
 
-.doctor-nav button>span {
+.doctor-nav button>span,
+.doctor-nav a>span {
   flex: 1;
 }
 
@@ -2170,7 +2175,8 @@ body.doctor-dashboard-body {
     gap: 2px;
     height: 100%;
   }
-  .doctor-nav button {
+  .doctor-nav button,
+  .doctor-nav a {
     flex: 1;
     flex-direction: column;
     justify-content: center;
@@ -2183,7 +2189,8 @@ body.doctor-dashboard-body {
   .doctor-nav button small {
     display: none;
   }
-  .doctor-nav button>span {
+  .doctor-nav button>span,
+  .doctor-nav a>span {
     flex: initial;
     white-space: nowrap;
   }

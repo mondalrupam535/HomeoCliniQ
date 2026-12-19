@@ -223,7 +223,7 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
       <a className="onboarding-brand" href="/">HomeoClini<span className="brand-q">Q</span></a>
       <LocalePicker locale={locale} onChange={onLocaleChange} />
       <div className="onboarding-progress">
-        <span>Profile setup</span>
+        <span>{isDoctor && doctorProfile ? 'Practice settings' : 'Profile setup'}</span>
         <div><i /></div>
         <span>Step 1 of 1</span>
       </div>
@@ -231,8 +231,8 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
 
     <div className="onboarding-shell">
       <aside className={`onboarding-intro${isDoctor ? '' : ' onboarding-intro--patient'}`}>
-        <p className="onboarding-eyebrow">{isDoctor ? 'DOCTOR ONBOARDING' : 'PATIENT ONBOARDING'}</p>
-        <h1>{isDoctor ? 'Set up your practice' : 'Help your doctor prepare'}</h1>
+        <p className="onboarding-eyebrow">{isDoctor ? doctorProfile ? 'PRACTICE SETTINGS' : 'DOCTOR ONBOARDING' : 'PATIENT ONBOARDING'}</p>
+        <h1>{isDoctor ? doctorProfile ? 'Update your practice' : 'Set up your practice' : 'Help your doctor prepare'}</h1>
         <p>{isDoctor
           ? 'Add your clinic details so patients know where to find you and how to get in touch.'
           : 'A few basic details can help your doctor understand your needs before your visit.'}</p>
@@ -349,8 +349,12 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
 
           {notice && <p className="onboarding-notice" role="status">{notice}</p>}
           <div className="onboarding-actions">
-            <a href={patientProfile ? '/dashboard' : `/signup?role=${role}`}>{patientProfile ? 'Cancel' : 'Back'}</a>
-            <button type="submit" disabled={isLoading || isSaving || !authUser}>{isSaving ? 'Saving...' : isDoctor ? 'Finish setup' : patientProfile ? 'Save changes' : 'Continue'}</button>
+            <a href={isDoctor ? doctorProfile ? '/doctor-dashboard' : `/signup?role=${role}` : patientProfile ? '/dashboard' : `/signup?role=${role}`}>
+              {isDoctor ? doctorProfile ? 'Cancel' : 'Back' : patientProfile ? 'Cancel' : 'Back'}
+            </a>
+            <button type="submit" disabled={isLoading || isSaving || !authUser}>
+              {isSaving ? 'Saving...' : isDoctor ? doctorProfile ? 'Save changes' : 'Finish setup' : patientProfile ? 'Save changes' : 'Continue'}
+            </button>
           </div>
         </form>
       </section>
