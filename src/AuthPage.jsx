@@ -190,7 +190,6 @@ export default function AuthPage({ mode, initialRole, locale }) {
             : isSignup
               ? `Create a ${roleName} account to get started with HomeoCliniQ.`
               : 'Enter your email and password.'}</p>
-          {isSignup && <p className="auth-notice info" role="note">Email verification is disabled, so no confirmation email will be sent. Use an address you control for password recovery.</p>}
           {notice && <p className={`auth-notice ${noticeType}`} role="status">{notice}</p>}
 
           <form className="auth-form" onSubmit={handleSubmit}>
