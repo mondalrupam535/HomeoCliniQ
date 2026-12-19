@@ -2267,6 +2267,46 @@ body.doctor-dashboard-body {
   }
 }
 
+@media (max-width: 760px) {
+  .doctor-messages-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .doctor-case-list {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    overflow-x: auto;
+  }
+
+  .doctor-case-list-heading {
+    position: sticky;
+    left: 0;
+    flex: 0 0 120px;
+  }
+
+  .doctor-case-list-item {
+    flex: 0 0 170px;
+  }
+
+  .doctor-case-conversation {
+    width: 100%;
+  }
+
+  .doctor-case-summary {
+    max-height: 340px;
+  }
+
+  .doctor-message-thread {
+    max-height: 220px;
+  }
+
+  .doctor-reply-form>div {
+    grid-template-columns: minmax(0, 1fr) 64px;
+  }
+}
+
 @media (max-width: 560px) {
   .doctor-main {
     padding-right: 12px;
@@ -2911,6 +2951,8 @@ button.doctor-overview-case:hover {
   display: grid;
   gap: 12px;
   padding: 15px;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .doctor-case-conversation-heading h2 {
@@ -2926,9 +2968,11 @@ button.doctor-overview-case:hover {
 }
 
 .doctor-case-summary {
-  padding: 18px 18px 20px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 16px 18px 18px;
   border: 1px solid #edf1ef;
-  border-radius: 3px;
+  border-radius: 8px;
   background: #fff;
 }
 
@@ -2977,7 +3021,7 @@ button.doctor-overview-case:hover {
   display: grid;
   align-content: start;
   gap: 10px;
-  max-height: 370px;
+  max-height: 260px;
   overflow-y: auto;
   padding: 2px 1px;
 }
@@ -3033,8 +3077,8 @@ button.doctor-overview-case:hover {
 }
 
 .doctor-reply-form textarea {
-  min-height: 64px;
-  max-height: 120px;
+  min-height: 52px;
+  max-height: 96px;
   padding: 10px;
   border: 1px solid #e0ebe7;
   border-radius: 8px;
