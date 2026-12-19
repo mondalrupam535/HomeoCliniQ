@@ -2955,6 +2955,66 @@ button.doctor-overview-case:hover {
   overflow: hidden;
 }
 
+.doctor-case-list,
+.doctor-case-conversation {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.doctor-case-conversation {
+  padding: 0 4px 8px;
+}
+
+.doctor-case-summary {
+  max-height: none;
+  overflow: visible;
+  padding: 0 0 18px;
+  border: 0;
+  border-bottom: 1px solid #e6ece9;
+  border-radius: 0;
+  background: transparent;
+}
+
+.doctor-message-thread {
+  max-height: 360px;
+  padding: 4px 0;
+}
+
+.doctor-reply-form {
+  align-self: end;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.doctor-reply-form>div {
+  width: 100%;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #dfeae7;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.doctor-reply-form textarea {
+  min-height: 42px;
+  max-height: 96px;
+  padding: 8px 6px;
+  border: 0;
+  background: transparent;
+  resize: vertical;
+}
+
+.doctor-reply-form>div>button {
+  min-height: 38px;
+  min-width: 70px;
+  border-radius: 9px;
+}
+
 .doctor-case-conversation-heading h2 {
   margin: 0 0 5px;
   color: #34575d;
@@ -3524,5 +3584,68 @@ button.doctor-overview-case:hover {
 
   .doctor-schedule-form-row {
     grid-template-columns: 1fr;
+  }
+}
+
+.doctor-case-list,
+.doctor-case-conversation {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.doctor-case-conversation {
+  padding: 0 4px 8px;
+}
+
+.doctor-case-summary {
+  max-height: none;
+  overflow: visible;
+  padding: 0 0 18px;
+  border: 0;
+  border-bottom: 1px solid #e6ece9;
+  border-radius: 0;
+  background: transparent;
+}
+
+.doctor-reply-form {
+  position: static;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.doctor-reply-form>div {
+  align-items: center;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #dfeae7;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.doctor-reply-form textarea {
+  min-height: 42px;
+  max-height: 96px;
+  padding: 7px 6px;
+  border: 0;
+  background: transparent;
+  resize: vertical;
+}
+
+@media (max-width: 760px) {
+  .doctor-case-list {
+    display: none;
+  }
+
+  .doctor-messages-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .doctor-case-conversation {
+    width: 100%;
   }
 }
