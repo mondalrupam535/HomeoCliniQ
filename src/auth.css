@@ -8,7 +8,7 @@ body.auth-body {
   display: grid;
   place-items: center;
   min-height: 100vh;
-  padding: 0;
+  padding: 40px;
   overflow: hidden;
   background: #63c4c2;
 }
@@ -42,12 +42,12 @@ body.auth-body {
   z-index: 1;
   display: grid;
   grid-template-columns: 49.2% 50.8%;
-  width: 100%;
-  min-height: 100vh;
+  width: min(1180px, 100%);
+  min-height: 660px;
   overflow: hidden;
-  border-radius: 0;
+  border-radius: 28px;
   background: #fff;
-  box-shadow: none;
+  box-shadow: 0 24px 70px rgba(7, 87, 92, .22);
 }
 
 .auth-visual {
@@ -348,7 +348,7 @@ body.auth-body {
 
 @media (max-width: 900px) {
   .auth-page {
-    padding: 0;
+    padding: 24px;
   }
 
   .auth-shell {
@@ -363,13 +363,14 @@ body.auth-body {
 @media (max-width: 720px) {
   .auth-page {
     min-height: 100svh;
-    padding: 0;
+    padding: 18px;
   }
 
   .auth-shell {
     grid-template-columns: 1fr;
-    min-height: 100svh;
-    border-radius: 0;
+    width: min(420px, 100%);
+    min-height: 0;
+    border-radius: 20px;
   }
 
   .auth-visual {
