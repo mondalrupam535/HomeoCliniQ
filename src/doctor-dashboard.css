@@ -3882,3 +3882,52 @@ button.doctor-overview-case:hover {
   align-self: end;
   font-size: .58rem;
 }
+
+/* Wide, left-aligned completed-case cards */
+.doctor-case-list-item {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  min-height: 76px;
+  text-align: left;
+}
+
+.doctor-case-list-item strong {
+  align-self: end;
+}
+
+.doctor-case-list-item small {
+  grid-column: 2;
+  align-self: start;
+}
+
+.doctor-case-list-item>svg {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: #98aaa7;
+}
+
+.doctor-overview-completed-case {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  width: 100%;
+  min-height: 76px;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.doctor-overview-completed-case .doctor-overview-case-copy {
+  align-self: end;
+}
+
+.doctor-overview-completed-case>small {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+}
+
+.doctor-overview-completed-case>svg {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: #98aaa7;
+}

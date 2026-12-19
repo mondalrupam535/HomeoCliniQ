@@ -839,7 +839,7 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                       <button
                         key={item.id}
                         type="button"
-                        className="doctor-overview-case"
+                        className="doctor-overview-case doctor-overview-completed-case"
                         onClick={() => {
                           setSelectedConversationId(item.id)
                           setActiveView('messages')
@@ -850,9 +850,9 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                         </span>
                         <span className="doctor-overview-case-copy">
                           <strong data-preserve-text>{patientName(item.patient)}</strong>
-                          <span data-preserve-text>{item.summary}</span>
                         </span>
                         <small data-preserve-text>{formatDateTime(item.completed_at || item.created_at, locale)}</small>
+                        <Icon name="arrow" />
                       </button>
                     ))}
                   </div>
@@ -967,8 +967,10 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                     className={`doctor-case-list-item${selectedConversationId === item.id ? ' active' : ''}`}
                     onClick={() => setSelectedConversationId(item.id)}
                   >
+                    <span className="doctor-patient-avatar"><Icon name="messages" /></span>
                     <strong data-preserve-text>{patientName(item.patient)}</strong>
                     <small data-preserve-text>{formatDateTime(item.completed_at || item.created_at, locale)}</small>
+                    <Icon name="arrow" />
                   </button>
                 )) : (
                   <div className="doctor-case-list-empty">
