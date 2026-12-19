@@ -97,6 +97,18 @@ export default function App() {
     document.documentElement.dir = ['ks', 'sd', 'ur'].includes(lang) ? 'rtl' : 'ltr'
   }, [lang])
   useEffect(() => {
+    if (authPath) return
+    const guideVideos = [
+      '/photos/gemini-generated-user-guide.mp4',
+      '/photos/gemini-generated-user-guide-summary.mp4',
+      '/photos/user-guide-step-2-upload.mp4',
+      '/photos/user-guide-step-3-summary.mp4'
+    ]
+    guideVideos.forEach(src => {
+      fetch(src, { cache: 'force-cache' }).catch(() => {})
+    })
+  }, [authPath])
+  useEffect(() => {
     if (!authPath) document.title = `HomeoCliniQ | ${t.h1}`
   }, [authPath, t.h1])
   useEffect(() => {
@@ -161,23 +173,23 @@ export default function App() {
     <main>
       <section id="about" className="reveal about">
         <div className="guide-space">
-          {guideStep < 0 && <video autoPlay loop muted playsInline preload="metadata" aria-label="HomeoCliniQ user guide">
+          {guideStep < 0 && <video autoPlay loop muted playsInline preload="auto" aria-label="HomeoCliniQ user guide">
             <source src="/photos/gemini-generated-user-guide.mp4" type="video/mp4" />
             Your browser does not support video playback.
           </video>}
-          {guideStep === 0 && <video autoPlay loop muted playsInline preload="metadata" aria-label="Demonstration of telling the chatbot what is troubling you">
+          {guideStep === 0 && <video autoPlay loop muted playsInline preload="auto" aria-label="Demonstration of telling the chatbot what is troubling you">
             <source src="/photos/gemini-generated-user-guide-summary.mp4" type="video/mp4" />
             Your browser does not support video playback.
           </video>}
-          {guideStep === 1 && <video autoPlay loop muted playsInline preload="metadata" aria-label="Demonstration of sharing photos and medical records">
+          {guideStep === 1 && <video autoPlay loop muted playsInline preload="auto" aria-label="Demonstration of sharing photos and medical records">
             <source src="/photos/user-guide-step-2-upload.mp4" type="video/mp4" />
             Your browser does not support video playback.
           </video>}
-          {guideStep === 2 && <video autoPlay loop muted playsInline preload="metadata" aria-label="Demonstration of reviewing a patient case summary">
+          {guideStep === 2 && <video autoPlay loop muted playsInline preload="auto" aria-label="Demonstration of reviewing a patient case summary">
             <source src="/photos/user-guide-step-3-summary.mp4" type="video/mp4" />
             Your browser does not support video playback.
           </video>}
-          {guideStep === 3 && <video autoPlay loop muted playsInline preload="metadata" aria-label="Demonstration of saving a patient case summary">
+          {guideStep === 3 && <video autoPlay loop muted playsInline preload="auto" aria-label="Demonstration of saving a patient case summary">
             <source src="/photos/gemini-generated-user-guide-summary.mp4" type="video/mp4" />
             Your browser does not support video playback.
           </video>}
