@@ -672,6 +672,13 @@ body.doctor-dashboard-body {
   color: #4f8175;
   font-size: .66rem;
   font-weight: 700;
+  line-height: 1;
+  text-align: center;
+}
+
+.doctor-patient-avatar svg {
+  display: block;
+  margin: auto;
 }
 
 .avatar-meera {
