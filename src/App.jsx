@@ -248,12 +248,16 @@ export default function App() {
 
     <footer id="contact" className="reveal">
       <div><h2>{x.stay}</h2>
-        <form onSubmit={e => { e.preventDefault(); setNote(true) }}><input type="email" required placeholder={x.email} aria-label={x.email} /><button>{x.sub}</button></form>
-        {note && <p role="status">{x.off}</p>}
+        <p className="developer-contact">Contact the developer</p>
+        <form onSubmit={e => {
+          e.preventDefault()
+          const message = new FormData(e.currentTarget).get('message')
+          window.location.href = `mailto:mondalrupam535@gmail.com?subject=${encodeURIComponent('HomeoCliniQ developer message')}&body=${encodeURIComponent(String(message || '').trim())}`
+        }}><input name="message" required placeholder="Your message" aria-label="Your message" /><button>Send</button></form>
       </div>
       <div>{ids.map((id, i) => <a key={id} href={'#' + id}>{t.nav[i]}</a>)}<a href="/privacy">Privacy Policy</a></div>
       <div><a href="/login?role=patient">{t.patient}</a><a href="/login?role=doctor">{t.doctor}</a></div>
-      <address>hello@example.com<br />+91 00000 00000<br />© 2026 HomeoCliniQ</address>
+      <address>Developed by Rupam</address>
     </footer>
   </></LocalizedTree>
 }
