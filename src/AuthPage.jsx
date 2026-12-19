@@ -136,6 +136,30 @@ export default function AuthPage({ mode, initialRole, locale }) {
     }
   }
 
+  const handleGoogleSignIn = async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      showNotice('Supabase is not configured. Add the project URL and anon/publishable key to .env.local.')
+      return
+    }
+
+    setNotice('')
+    setIsSubmitting(true)
+    try {
+      sessionStorage.setItem('homeocliniq_oauth_role', role)
+      sessionStorage.setItem('homeocliniq_oauth_intent', isSignup ? 'signup' : 'login')
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`
+        }
+      })
+      if (error) throw error
+    } catch (error) {
+      showNotice(getAuthErrorMessage(error))
+      setIsSubmitting(false)
+    }
+  }
+
   return <LocalizedTree locale={locale}><main className="auth-page">
     <div className="auth-shell">
       <aside className="auth-visual">
@@ -206,7 +230,12 @@ export default function AuthPage({ mode, initialRole, locale }) {
           {!isPasswordReset && <>
             <div className="auth-divider"><span />OR<span /></div>
             <div className="auth-socials">
-              <button className="auth-google" type="button" disabled title="Google sign-in is not configured for this project">
+              <button
+                className="auth-google"
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => void handleGoogleSignIn()}
+              >
                 <span className="google-g" aria-hidden="true">G</span>Google
               </button>
               <button className="auth-facebook" type="button" disabled title="Facebook sign-in is not configured for this project">

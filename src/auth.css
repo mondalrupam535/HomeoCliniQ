@@ -8,7 +8,7 @@ body.auth-body {
   display: grid;
   place-items: center;
   min-height: 100vh;
-  padding: 40px;
+  padding: 12px;
   overflow: hidden;
   background: #63c4c2;
 }
@@ -42,8 +42,8 @@ body.auth-body {
   z-index: 1;
   display: grid;
   grid-template-columns: 49.2% 50.8%;
-  width: min(1180px, 100%);
-  min-height: 660px;
+  width: 100%;
+  min-height: calc(100vh - 24px);
   overflow: hidden;
   border-radius: 28px;
   background: #fff;
@@ -348,7 +348,7 @@ body.auth-body {
 
 @media (max-width: 900px) {
   .auth-page {
-    padding: 24px;
+    padding: 12px;
   }
 
   .auth-shell {
@@ -363,12 +363,13 @@ body.auth-body {
 @media (max-width: 720px) {
   .auth-page {
     min-height: 100svh;
-    padding: 18px;
+    padding: 8px;
   }
 
   .auth-shell {
     grid-template-columns: 1fr;
-    min-height: 0;
+    min-height: calc(100svh - 16px);
+    border-radius: 20px;
   }
 
   .auth-visual {

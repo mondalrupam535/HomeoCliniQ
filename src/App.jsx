@@ -8,6 +8,7 @@ import PatientDashboard from './PatientDashboard.jsx'
 import DoctorDashboard from './DoctorDashboard.jsx'
 import PrivacyPolicyPage from './PrivacyPolicyPage.jsx'
 import { LocalizedTree } from './localization.jsx'
+import { supabase } from './supabase.js'
 
 // Free Unsplash photos. Replace any ID, or use '/photos/your.jpg'
 const u = (id, w = 900) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&q=75&w=${w}`
@@ -24,6 +25,52 @@ const featureImages = [
 
 const Img = ({ id, src, alt = '', w, c = '' }) => <div className={'ph ' + c}><img src={src || u(id, w)} alt={alt} onError={e => e.target.remove()} /></div>
 const Go = ({ href, children, c = '' }) => <a className={'pill ' + c} href={href}>{children}<i aria-hidden="true">→</i></a>
+
+function OAuthCallback() {
+  useEffect(() => {
+    const completeGoogleSignIn = async () => {
+      if (!supabase) {
+        window.location.replace('/login?role=patient')
+        return
+      }
+
+      const params = new URLSearchParams(window.location.search)
+      const code = params.get('code')
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(code)
+        if (error) {
+          window.location.replace('/login?role=patient&oauth_error=1')
+          return
+        }
+      }
+
+      const { data: { user }, error } = await supabase.auth.getUser()
+      if (error || !user) {
+        window.location.replace('/login?role=patient&oauth_error=1')
+        return
+      }
+
+      const role = sessionStorage.getItem('homeocliniq_oauth_role') === 'doctor' ? 'doctor' : 'patient'
+      const intent = sessionStorage.getItem('homeocliniq_oauth_intent') === 'signup' ? 'signup' : 'login'
+      sessionStorage.removeItem('homeocliniq_oauth_role')
+      sessionStorage.removeItem('homeocliniq_oauth_intent')
+
+      if (user.user_metadata?.role !== role) {
+        await supabase.auth.updateUser({ data: { ...user.user_metadata, role } })
+      }
+
+      if (intent === 'signup') {
+        window.location.replace(`/onboarding?role=${role}`)
+      } else {
+        window.location.replace(role === 'doctor' ? '/doctor-dashboard' : '/dashboard')
+      }
+    }
+
+    void completeGoogleSignIn()
+  }, [])
+
+  return <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>Completing Google sign-in...</main>
+}
 
 export default function App() {
   const authPath = window.location.pathname.replace(/\/+$/, '')
@@ -74,6 +121,7 @@ export default function App() {
     return <PatientDashboard previewMode={previewMode} locale={lang} onLocaleChange={changeLanguage} />
   }
   if (authPath === '/privacy') return <PrivacyPolicyPage />
+  if (authPath === '/auth/callback') return <OAuthCallback />
   if (authPath === '/doctor-dashboard') return <DoctorDashboard locale={lang} onLocaleChange={changeLanguage} />
   if (authPath === '/onboarding') {
     const role = new URLSearchParams(window.location.search).get('role')
