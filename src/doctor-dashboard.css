@@ -3086,9 +3086,34 @@ button.doctor-overview-case:hover {
 .doctor-appointment-status {
   padding: 5px 8px;
   border-radius: 99px;
+  font-size: .61rem;
+}
+
+.doctor-appointment-status.upcoming {
   background: #eaf5ed;
   color: #5d9479;
+}
+
+.doctor-appointment-status.completed {
+  background: #fdebea;
+  color: #c94a49;
+}
+
+.doctor-appointment-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.doctor-appointment-actions button {
+  padding: 5px 8px;
+  border: 1px solid #eccaca;
+  border-radius: 99px;
+  background: #fff;
+  color: #b84d4d;
   font-size: .61rem;
+  cursor: pointer;
 }
 
 .doctor-question-set {

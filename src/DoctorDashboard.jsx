@@ -48,8 +48,7 @@ async function loadDoctorWorkspace(doctorId) {
       .from('appointments')
       .select('id, patient_id, scheduled_at, duration_minutes, visit_type, notes, status')
       .eq('doctor_id', doctorId)
-      .eq('status', 'scheduled')
-      .gte('scheduled_at', new Date().toISOString())
+      .in('status', ['scheduled', 'completed'])
       .order('scheduled_at'),
     supabase
       .from('doctor_notifications')
@@ -183,6 +182,26 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
       && millisecondsUntilAppointment <= 60 * 60 * 1000
   })
   const notificationCount = appointmentReminders.length + unreadCaseCount
+
+  const appointmentIsCompleted = (appointment) => {
+    const start = new Date(appointment.scheduled_at)
+    const end = new Date(start.getTime() + Number(appointment.duration_minutes || 30) * 60 * 1000)
+    return appointment.status === 'completed' || now.getTime() >= end.getTime()
+  }
+
+  const deleteAppointment = async (appointmentId) => {
+    if (!supabase) return
+    const { error } = await supabase
+      .from('appointments')
+      .delete()
+      .eq('id', appointmentId)
+      .eq('doctor_id', authUser.id)
+    if (error) {
+      setDashboardError(error.message || 'Could not delete the appointment.')
+      return
+    }
+    setAppointments((current) => current.filter((item) => item.id !== appointmentId))
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60 * 1000)
@@ -969,6 +988,7 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
             <section className="doctor-appointments">
               {appointments.length > 0 ? appointments.map((item) => {
                 const patient = patients.find((entry) => entry.user_id === item.patient_id)
+                const completed = appointmentIsCompleted(item)
                 return (
                   <article className="doctor-appointment-card" key={item.id}>
                     <span className="doctor-appointment-icon"><Icon name="calendar" /></span>
@@ -981,7 +1001,16 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                       </span>
                       {item.notes && <small data-preserve-text>{item.notes}</small>}
                     </div>
-                    <span className="doctor-appointment-status">Upcoming</span>
+                    <div className="doctor-appointment-actions">
+                      <span className={`doctor-appointment-status ${completed ? 'completed' : 'upcoming'}`}>
+                        {completed ? 'Completed' : 'Upcoming'}
+                      </span>
+                      {completed && (
+                        <button type="button" onClick={() => void deleteAppointment(item.id)}>
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </article>
                 )
               }) : (
