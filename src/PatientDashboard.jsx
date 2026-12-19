@@ -301,6 +301,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [notificationLoading, setNotificationLoading] = useState(false)
   const [notificationError, setNotificationError] = useState('')
   const [availableDoctors, setAvailableDoctors] = useState([])
+  const [isDeletingDoctorMessages, setIsDeletingDoctorMessages] = useState(false)
+  const notificationReadTimerRef = useRef(null)
   const [connectedDoctor, setConnectedDoctor] = useState(null)
   const [doctorSearch, setDoctorSearch] = useState('')
   const [selectedDoctorId, setSelectedDoctorId] = useState('')
@@ -706,36 +708,60 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     }
   }, [authUser?.id, previewMode, upcomingAppointments])
 
-  useEffect(() => {
-    if (!notificationAnchor || previewMode || !authUser?.id || !supabase) return undefined
-    const unreadIds = doctorNotifications.filter(item => !item.read_at).map(item => item.id)
-    if (unreadIds.length === 0) return undefined
+  useEffect(() => () => {
+    if (notificationReadTimerRef.current) window.clearTimeout(notificationReadTimerRef.current)
+  }, [])
 
-    let active = true
-    const markAsRead = async () => {
-      const readAt = new Date().toISOString()
+  const markDoctorNotificationsRead = async () => {
+    if (previewMode || !authUser?.id || !supabase) return
+    const readAt = new Date().toISOString()
+    const { error } = await supabase
+      .from('doctor_notifications')
+      .update({ read_at: readAt })
+      .eq('recipient_user_id', authUser.id)
+      .eq('notification_type', 'doctor_message')
+      .is('read_at', null)
+
+    if (error) {
+      setNotificationError(error.message || 'Could not mark doctor messages as read.')
+      return
+    }
+    setDoctorNotifications(current => current.map(item => (
+      item.read_at ? item : { ...item, read_at: readAt }
+    )))
+  }
+
+  const toggleNotifications = () => {
+    setNotificationAnchor(current => {
+      if (current === 'topbar') return ''
+      if (!notificationReadTimerRef.current) {
+        notificationReadTimerRef.current = window.setTimeout(() => {
+          notificationReadTimerRef.current = null
+          void markDoctorNotificationsRead()
+        }, 5 * 60 * 1000)
+      }
+      return 'topbar'
+    })
+  }
+
+  const deleteDoctorMessages = async () => {
+    if (previewMode || !authUser?.id || !supabase) return
+    setIsDeletingDoctorMessages(true)
+    setNotificationError('')
+    try {
       const { error } = await supabase
         .from('doctor_notifications')
-        .update({ read_at: readAt })
+        .delete()
         .eq('recipient_user_id', authUser.id)
-        .in('id', unreadIds)
-        .is('read_at', null)
-
-      if (!active) return
-      if (error) {
-        setNotificationError(error.message || 'Could not mark doctor messages as read.')
-        return
-      }
-      setDoctorNotifications(current => current.map(item => (
-        unreadIds.includes(item.id) ? { ...item, read_at: readAt } : item
-      )))
+        .eq('notification_type', 'doctor_message')
+      if (error) throw error
+      setDoctorNotifications([])
+    } catch (error) {
+      setNotificationError(error.message || 'Could not delete doctor messages.')
+    } finally {
+      setIsDeletingDoctorMessages(false)
     }
-
-    void markAsRead()
-    return () => {
-      active = false
-    }
-  }, [notificationAnchor, doctorNotifications, authUser?.id, previewMode])
+  }
 
   const saveMessage = async (conversationId, role, content) => {
     if (previewMode) throw new Error('Chat is unavailable in read-only preview mode.')
@@ -1650,7 +1676,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         <div className="dash-top-actions">
           <LocalePicker locale={locale} onChange={onLocaleChange} />
           <div className="dash-notification-anchor">
-            <button className="dash-icon-button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded={notificationAnchor === 'topbar'} aria-controls={notificationAnchor === 'topbar' ? 'patient-notifications' : undefined} onClick={() => setNotificationAnchor(current => current === 'topbar' ? '' : 'topbar')}><Icon name="bell" /></button>
+            <button className="dash-icon-button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded={notificationAnchor === 'topbar'} aria-controls={notificationAnchor === 'topbar' ? 'patient-notifications' : undefined} onClick={toggleNotifications}>
+              <Icon name="bell" />
+              {doctorNotifications.some(item => !item.read_at) && <span className="dash-notification-badge" aria-hidden="true">{doctorNotifications.filter(item => !item.read_at).length}</span>}
+            </button>
             {notificationAnchor === 'topbar' && notificationPopover}
           </div>
         </div>
@@ -1903,7 +1932,12 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
           </section>
 
           <section className="dash-doctor-messages">
-            <div className="dash-section-toolbar"><div><strong>Messages from your doctor</strong></div></div>
+            <div className="dash-section-toolbar">
+              <div><strong>Messages from your doctor</strong></div>
+              <button type="button" className="dash-text-button" disabled={isDeletingDoctorMessages || doctorNotifications.length === 0} onClick={() => void deleteDoctorMessages()}>
+                {isDeletingDoctorMessages ? 'Deleting…' : 'Delete messages'}
+              </button>
+            </div>
             {doctorNotifications.length > 0 ? doctorNotifications.map(notification => (
               <article className="dash-doctor-message" key={notification.id}>
                 <strong data-preserve-text>{notification.title || connectedDoctor?.display_name || 'Your doctor'}</strong>

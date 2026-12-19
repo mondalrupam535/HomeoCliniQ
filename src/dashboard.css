@@ -324,6 +324,24 @@ a.dash-profile:focus-visible {
   color: #328d8a;
 }
 
+.dash-notification-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border: 2px solid #edf5f4;
+  border-radius: 999px;
+  background: #d66f62;
+  color: #fff;
+  font-size: .58rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .dash-notification-anchor {
   position: relative;
 }
@@ -1457,6 +1475,21 @@ a.dash-profile:focus-visible {
 
 .dash-section-toolbar>div strong {
   color: #48666a;
+}
+
+.dash-section-toolbar>.dash-text-button {
+  padding: 7px 10px;
+  border: 1px solid #dceae6;
+  border-radius: 8px;
+  background: #fff;
+  color: #54706f;
+  font-size: .68rem;
+  cursor: pointer;
+}
+
+.dash-section-toolbar>.dash-text-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
 }
 
 .dash-drive-connection {
