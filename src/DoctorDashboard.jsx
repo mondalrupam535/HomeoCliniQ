@@ -4,12 +4,7 @@ import { LocalePicker, LocalizedTree } from './localization.jsx'
 import { supabase } from './supabase.js'
 import './doctor-dashboard.css'
 
-const initialQuestionSet = [
-  'What is your main complaint today?',
-  'When did it start?',
-  'What makes it better or worse?',
-  'Is there anything else about your general health you would like to share?',
-]
+const initialQuestionSet = []
 
 const appointmentTypes = {
   video_consultation: 'Video consultation',
@@ -163,6 +158,7 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
   const [scheduleType, setScheduleType] = useState('video_consultation')
   const [scheduleNotes, setScheduleNotes] = useState('')
   const [questionSet, setQuestionSet] = useState(initialQuestionSet)
+  const [isSavingQuestions, setIsSavingQuestions] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isSavingAppointment, setIsSavingAppointment] = useState(false)
   const [isSendingMessage, setIsSendingMessage] = useState(false)
@@ -331,6 +327,13 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
 
         setAuthUser(user)
         setDoctorProfile(profile)
+        const { data: savedQuestions, error: questionsError } = await supabase
+          .from('doctor_questions')
+          .select('question')
+          .eq('doctor_id', user.id)
+          .order('position')
+        if (questionsError) throw questionsError
+        setQuestionSet((savedQuestions || []).map((item) => item.question))
         await refreshPracticeData(user.id, () => active)
         if (!active) return
 
@@ -574,6 +577,36 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
 
   const removeQuestion = (index) => {
     setQuestionSet((current) => current.filter((_, itemIndex) => itemIndex !== index))
+  }
+
+  const saveQuestions = async () => {
+    if (!authUser || !supabase) return
+    const questions = questionSet.map((question) => question.trim()).filter(Boolean)
+    setIsSavingQuestions(true)
+    setDashboardError('')
+    try {
+      const { error: deleteError } = await supabase
+        .from('doctor_questions')
+        .delete()
+        .eq('doctor_id', authUser.id)
+      if (deleteError) throw deleteError
+      if (questions.length > 0) {
+        const { error: insertError } = await supabase
+          .from('doctor_questions')
+          .insert(questions.map((question, index) => ({
+            doctor_id: authUser.id,
+            question,
+            position: index
+          })))
+        if (insertError) throw insertError
+      }
+      setQuestionSet(questions)
+      setStatusMessage('General questions saved.')
+    } catch (error) {
+      setDashboardError(error.message || 'Could not save general questions.')
+    } finally {
+      setIsSavingQuestions(false)
+    }
   }
 
   const signOut = async (event) => {
@@ -1093,6 +1126,11 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                   <p>Add a question to build your interview set.</p>
                 </div>
               )}
+              <div className="doctor-question-set-actions">
+                <button type="button" className="doctor-save-questions" onClick={() => void saveQuestions()} disabled={isSavingQuestions}>
+                  {isSavingQuestions ? 'Saving…' : 'Save questions'}
+                </button>
+              </div>
             </section>
           )}
         </div>

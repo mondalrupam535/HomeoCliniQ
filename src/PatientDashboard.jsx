@@ -271,6 +271,15 @@ function getProfileAnswer(questionId, profile) {
   return ''
 }
 
+function appendDoctorQuestionsToSummary(summary, questions, answers) {
+  const baseSummary = typeof summary === 'string' ? summary.trim() : ''
+  const doctorSection = [
+    'Additional questions from the doctor:',
+    ...questions.map((question, index) => `Q: ${question}\nA: ${answers[index] || ''}`)
+  ].join('\n')
+  return [baseSummary, doctorSection].filter(Boolean).join('\n\n')
+}
+
 export default function PatientDashboard({ locale = 'en', onLocaleChange, previewMode = false }) {
   const [activeView, setActiveView] = useState('chat')
   const [messages, setMessages] = useState([])
@@ -296,6 +305,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [doctorSearch, setDoctorSearch] = useState('')
   const [selectedDoctorId, setSelectedDoctorId] = useState('')
   const [isSavingDoctor, setIsSavingDoctor] = useState(false)
+  const [doctorQuestions, setDoctorQuestions] = useState([])
+  const [doctorQuestionIndex, setDoctorQuestionIndex] = useState(0)
+  const [doctorQuestionAnswers, setDoctorQuestionAnswers] = useState([])
+  const [doctorQuestionActive, setDoctorQuestionActive] = useState(false)
+  const [doctorQuestionOriginalSummary, setDoctorQuestionOriginalSummary] = useState('')
   const [selectedUpload, setSelectedUpload] = useState(null)
   const [chatHistory, setChatHistory] = useState([])
   const [activeHistory, setActiveHistory] = useState(null)
@@ -535,6 +549,18 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
                 setConnectedDoctor(doctor)
                 setDoctorSearch(`${doctor.display_name} · ${doctor.clinic_name}`)
                 setSelectedDoctorId(doctor.user_id)
+                const { data: questions, error: questionsError } = await supabase
+                  .from('doctor_questions')
+                  .select('question')
+                  .eq('doctor_id', doctor.user_id)
+                  .order('position')
+                if (active) {
+                  if (questionsError) {
+                    setNotice(`Could not load your doctor's questions: ${questionsError.message}`)
+                  } else {
+                    setDoctorQuestions((questions || []).map((item) => item.question).filter(Boolean))
+                  }
+                }
               }
             }
           }
@@ -991,16 +1017,25 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         reply = getInterviewReply(result)
       }
 
-      setSessionStatus(result.status)
-      const firstMessage = { id: Date.now(), from: 'assistant', ...reply, text: getLiveReplyText(reply) }
+      const hasDoctorQuestions = result.status === 'completed' && doctorQuestions.length > 0
+      setSessionStatus(hasDoctorQuestions ? 'active' : result.status)
+      if (hasDoctorQuestions) {
+        setDoctorQuestionActive(true)
+        setDoctorQuestionIndex(0)
+        setDoctorQuestionAnswers([])
+        setDoctorQuestionOriginalSummary(reply.summary || '')
+      }
+      const firstMessage = hasDoctorQuestions
+        ? { id: Date.now(), from: 'assistant', text: `Additional questions from your doctor:\n\n${doctorQuestions[0]}` }
+        : { id: Date.now(), from: 'assistant', ...reply, text: getLiveReplyText(reply) }
       setMessages([firstMessage])
       await saveMessage(conversation.id, 'assistant', firstMessage.text)
-      await updateConversation(result.status, { summary: reply.summary })
+      if (!hasDoctorQuestions) await updateConversation(result.status, { summary: reply.summary })
       void refreshChatHistory().catch(error => {
         console.warn('Could not refresh chat history after starting the interview.', error)
       })
       setNotice(cleanupWarning)
-      if (reply.summary) {
+      if (reply.summary && !hasDoctorQuestions) {
         void saveSummaryPdfToDrive(conversation.id, reply.summary)
       }
     } catch (error) {
@@ -1078,6 +1113,40 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setNotice('Your patient profile is not available. Complete or reload profile setup before starting a chat.')
       return
     }
+    if (doctorQuestionActive) {
+      requestInFlightRef.current = true
+      setIsLoading(true)
+      setDraft('')
+      try {
+        await saveMessage(conversationIdRef.current, 'patient', text)
+        setMessages(current => [...current, { id: Date.now(), from: 'patient', text }])
+        const answers = [...doctorQuestionAnswers, text]
+        setDoctorQuestionAnswers(answers)
+        const nextIndex = doctorQuestionIndex + 1
+        if (nextIndex < doctorQuestions.length) {
+          setDoctorQuestionIndex(nextIndex)
+          const nextText = `Additional questions from your doctor:\n\n${doctorQuestions[nextIndex]}`
+          setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', text: nextText }])
+          await saveMessage(conversationIdRef.current, 'assistant', nextText)
+        } else {
+          const finalSummary = appendDoctorQuestionsToSummary(doctorQuestionOriginalSummary, doctorQuestions, answers)
+          setDoctorQuestionActive(false)
+          setSessionStatus('completed')
+          await updateConversation('completed', { summary: finalSummary })
+          setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', text: 'Additional questions complete. Interview complete.' }])
+          await saveMessage(conversationIdRef.current, 'assistant', 'Additional questions complete. Interview complete.')
+          void saveSummaryPdfToDrive(conversationIdRef.current, finalSummary)
+          void refreshChatHistory().catch(error => console.warn('Could not refresh chat history after doctor questions.', error))
+        }
+      } catch (error) {
+        setDraft(text)
+        setNotice(error.message)
+      } finally {
+        requestInFlightRef.current = false
+        setIsLoading(false)
+      }
+      return
+    }
     if (!sessionId || sessionStatus === 'idle' || sessionStatus === 'error') {
       setDraft('')
       await startInterview({ deletePrevious: Boolean(sessionIdRef.current) })
@@ -1107,23 +1176,34 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       clinicalServiceReadyAtRef.current = Date.now()
       if (controller.signal.aborted || !mountedRef.current) return
       const reply = getInterviewReply(result)
-      setSessionStatus(result.status)
+      const hasDoctorQuestions = result.status === 'completed' && doctorQuestions.length > 0
+      setSessionStatus(hasDoctorQuestions ? 'active' : result.status)
       const liveReplyText = getLiveReplyText(reply)
-      setMessages(current => [...current, {
-        id: Date.now() + 1,
-        from: 'assistant',
-        ...reply,
-        text: liveReplyText
-      }])
-      await saveMessage(conversationIdRef.current, 'assistant', liveReplyText)
-      await updateConversation(result.status, {
-        summary: reply.summary,
-        title: isFirstPatientAnswer ? text.slice(0, 64) || 'New consultation' : undefined
-      })
+      if (hasDoctorQuestions) {
+        setDoctorQuestionActive(true)
+        setDoctorQuestionIndex(0)
+        setDoctorQuestionAnswers([])
+        setDoctorQuestionOriginalSummary(reply.summary || '')
+        const doctorQuestionText = `Additional questions from your doctor:\n\n${doctorQuestions[0]}`
+        setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', text: doctorQuestionText }])
+        await saveMessage(conversationIdRef.current, 'assistant', doctorQuestionText)
+      } else {
+        setMessages(current => [...current, {
+          id: Date.now() + 1,
+          from: 'assistant',
+          ...reply,
+          text: liveReplyText
+        }])
+        await saveMessage(conversationIdRef.current, 'assistant', liveReplyText)
+        await updateConversation(result.status, {
+          summary: reply.summary,
+          title: isFirstPatientAnswer ? text.slice(0, 64) || 'New consultation' : undefined
+        })
+      }
       void refreshChatHistory().catch(error => {
         console.warn('Could not refresh chat history after the interview response.', error)
       })
-      if (reply.summary) {
+      if (reply.summary && !hasDoctorQuestions) {
         void saveSummaryPdfToDrive(conversationIdRef.current, reply.summary)
       }
     } catch (error) {
@@ -1426,6 +1506,12 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     setConnectedDoctor(doctor)
     setPatientProfile(current => current ? { ...current, connectedDoctorId: selectedDoctorId } : current)
     setDoctorSearch(`${doctor.display_name} · ${doctor.clinic_name}`)
+    const { data: questions, error: questionsError } = await supabase
+      .from('doctor_questions')
+      .select('question')
+      .eq('doctor_id', selectedDoctorId)
+      .order('position')
+    setDoctorQuestions(questionsError ? [] : (questions || []).map((item) => item.question).filter(Boolean))
     setNotice('Your doctor connection was updated.')
   }
 
