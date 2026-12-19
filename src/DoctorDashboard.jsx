@@ -208,6 +208,38 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
     return () => window.clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    if (!authUser || !supabase) return
+
+    const elapsedAppointments = appointments.filter((appointment) => (
+      appointment.status === 'scheduled'
+      && now.getTime() >= (
+        new Date(appointment.scheduled_at).getTime()
+        + Number(appointment.duration_minutes || 30) * 60 * 1000
+      )
+    ))
+    if (elapsedAppointments.length === 0) return
+
+    Promise.all(elapsedAppointments.map((appointment) => (
+      supabase
+        .from('appointments')
+        .update({ status: 'completed', updated_at: now.toISOString() })
+        .eq('id', appointment.id)
+        .eq('doctor_id', authUser.id)
+        .eq('status', 'scheduled')
+    ))).then((results) => {
+      const failed = results.find((result) => result.error)
+      if (failed) {
+        setDashboardError(failed.error.message || 'Could not update completed appointments.')
+        return
+      }
+      const completedIds = new Set(elapsedAppointments.map((appointment) => appointment.id))
+      setAppointments((current) => current.map((appointment) => (
+        completedIds.has(appointment.id) ? { ...appointment, status: 'completed' } : appointment
+      )))
+    })
+  }, [appointments, authUser, now])
+
   const createCasePdf = async (caseItem) => {
     const { createCaseSummaryPdf } = await import('./caseSummaryPdf.js')
     return createCaseSummaryPdf(caseItem.summary, { createdAt: caseItem.completed_at || caseItem.created_at })
