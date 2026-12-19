@@ -348,6 +348,16 @@ body.doctor-dashboard-body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+}
+
+.doctor-case-pdf {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #e8f3f0;
+  color: #287e7d;
+  font-size: .78rem;
+  font-weight: 700;
   margin-bottom: 20px;
 }
 

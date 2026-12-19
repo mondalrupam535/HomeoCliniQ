@@ -518,7 +518,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             age: String(profileResult.data.age),
             gender: profileResult.data.gender,
             avatarPath: profileResult.data.avatar_path,
-            avatarUrl
+            avatarUrl,
+            connectedDoctorId: profileResult.data.connected_doctor_id
           })
           if (profileResult.data.connected_doctor_id) {
             const connectedId = profileResult.data.connected_doctor_id
@@ -894,6 +895,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setNotice('Your patient profile is not available. Complete or reload profile setup before starting a chat.')
       return
     }
+    if (!patientProfile.connectedDoctorId) {
+      setActiveView('doctor')
+      setNotice('Connect to a doctor before starting a conversation.')
+      return
+    }
     const previousSessionStatus = sessionStatus
     requestInFlightRef.current = true
     const controller = new AbortController()
@@ -994,7 +1000,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         console.warn('Could not refresh chat history after starting the interview.', error)
       })
       setNotice(cleanupWarning)
-      if (reply.summary) void saveSummaryPdfToDrive(conversation.id, reply.summary)
+      if (reply.summary) {
+        void saveSummaryPdfToDrive(conversation.id, reply.summary)
+        void sendSummaryPdfToConnectedDoctor(conversation.id, reply.summary)
+      }
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
         setSessionStatus(serviceReady ? 'error' : previousSessionStatus)
@@ -1115,7 +1124,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       void refreshChatHistory().catch(error => {
         console.warn('Could not refresh chat history after the interview response.', error)
       })
-      if (reply.summary) void saveSummaryPdfToDrive(conversationIdRef.current, reply.summary)
+      if (reply.summary) {
+        void saveSummaryPdfToDrive(conversationIdRef.current, reply.summary)
+        void sendSummaryPdfToConnectedDoctor(conversationIdRef.current, reply.summary)
+      }
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
         const messageSaveFailed = error.message.startsWith('Could not save this chat message:')
@@ -1285,6 +1297,24 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     }
   }
 
+  const sendSummaryPdfToConnectedDoctor = async (conversationId, summary, createdAt = new Date().toISOString()) => {
+    if (previewMode || !authUser || !patientProfile?.connectedDoctorId || !supabase) return
+
+    try {
+      const { createCaseSummaryPdf } = await import('./caseSummaryPdf.js')
+      const pdfBlob = createCaseSummaryPdf(summary, { createdAt })
+      const storagePath = `${authUser.id}/case-summaries/${conversationId}.pdf`
+      const { error } = await supabase.storage.from(galleryBucket).upload(storagePath, pdfBlob, {
+        cacheControl: '3600',
+        contentType: 'application/pdf',
+        upsert: true
+      })
+      if (error) throw error
+    } catch (error) {
+      setNotice(`The case summary could not be sent to your doctor: ${error.message}`)
+    }
+  }
+
   const handleUpload = async event => {
     const input = event.currentTarget
     const files = Array.from(input.files || [])
@@ -1414,6 +1444,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       return
     }
     setConnectedDoctor(doctor)
+    setPatientProfile(current => current ? { ...current, connectedDoctorId: selectedDoctorId } : current)
     setDoctorSearch(`${doctor.display_name} · ${doctor.clinic_name}`)
     setNotice('Your doctor connection was updated.')
   }

@@ -152,6 +152,7 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
   const [cases, setCases] = useState([])
   const [appointments, setAppointments] = useState([])
   const [notifications, setNotifications] = useState([])
+  const [casePdfUrls, setCasePdfUrls] = useState({})
   const [selectedConversationId, setSelectedConversationId] = useState('')
   const [caseMessages, setCaseMessages] = useState([])
   const [messageDraft, setMessageDraft] = useState('')
@@ -182,6 +183,13 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
     setCases(workspace.cases)
     setAppointments(workspace.appointments)
     setNotifications(workspace.notifications)
+    const pdfEntries = await Promise.all(workspace.cases.map(async (item) => {
+      const path = `${item.user_id}/case-summaries/${item.id}.pdf`
+      const { data, error } = await supabase.storage.from('patient-gallery').createSignedUrl(path, 3600)
+      return [item.id, error ? '' : data?.signedUrl || '']
+    }))
+    if (!isCurrent()) return
+    setCasePdfUrls(Object.fromEntries(pdfEntries))
     setSelectedConversationId((current) => (
       workspace.cases.some((item) => item.id === current)
         ? current
@@ -821,6 +829,16 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                         <h2 data-preserve-text>{patientName(selectedCase.patient)}</h2>
                         <p>Completed case · <span data-preserve-text>{formatDateTime(selectedCase.completed_at || selectedCase.created_at, locale)}</span></p>
                       </div>
+                      {casePdfUrls[selectedCase.id] && (
+                        <a
+                          className="doctor-case-pdf"
+                          href={casePdfUrls[selectedCase.id]}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Open case PDF
+                        </a>
+                      )}
                     </div>
                     <div className="doctor-case-summary">
                       <h3>Case summary</h3>
