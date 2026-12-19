@@ -55,9 +55,13 @@ export default function PrivacyPolicyPage() {
           generalized AI or machine-learning models.
         </p>
         <p>
-          The clinical interview and translation APIs are not currently hosted for the production
-          website, so those features may not be available online. This notice must be updated before
-          those services are enabled for production users.
+          The clinical interview service receives English text from the chat. When you select an
+          Indic language, patient messages are sent to the hosted Indic-to-English translation
+          service before they are sent to the clinical interview service, and assistant replies are
+          sent to the hosted English-to-Indic translation service before display. The original
+          patient message is kept in chat history, while assistant messages are stored in English.
+          These translation services are operated separately from HomeoCliniQ; their operators'
+          policies govern how they process information sent to them.
         </p>
 
         <h2>Retention and deletion</h2>

@@ -3,6 +3,8 @@ import logo from '../HomeoCliniQ-logo.png'
 import clinicImage from './dashboard-clinic.jpg'
 import './dashboard.css'
 import { LocalePicker, LocalizedTree, localizeValue } from './localization.jsx'
+import { translateToEnglish, translateToIndic } from './chatTranslation.js'
+import { speechRecognitionLocales } from './translationLanguages.js'
 import { supabase } from './supabase.js'
 import {
   getLiveReplyText,
@@ -280,6 +282,75 @@ function appendDoctorQuestionsToSummary(summary, questions, answers) {
   return [baseSummary, doctorSection].filter(Boolean).join('\n\n')
 }
 
+async function localizeAssistantMessage(message, locale, signal) {
+  const originalText = message.originalText ?? message.text
+  const originalSuggestions = message.originalSuggestions ?? message.suggestions ?? []
+  if (locale === 'en') {
+    return {
+      message: { ...message, originalText, originalSuggestions, text: originalText, suggestions: originalSuggestions },
+      error: ''
+    }
+  }
+
+  const translate = async value => {
+    try {
+      return { text: await translateToIndic(value, locale, signal), error: '' }
+    } catch (error) {
+      if (signal?.aborted || error.name === 'AbortError') throw error
+      return { text: value, error: error.message }
+    }
+  }
+  const translatedText = await translate(originalText)
+  const translatedSuggestions = []
+  for (const suggestion of originalSuggestions) {
+    translatedSuggestions.push(await translate(suggestion))
+  }
+  return {
+    message: {
+      ...message,
+      originalText,
+      originalSuggestions,
+      text: translatedText.text,
+      suggestions: translatedSuggestions.map(item => item.text)
+    },
+    error: [translatedText.error, ...translatedSuggestions.map(item => item.error)].find(Boolean) || ''
+  }
+}
+
+async function localizeAssistantMessages(messages, locale, signal) {
+  const localizedMessages = []
+  const errors = []
+  const concurrency = 4
+  for (let start = 0; start < messages.length; start += concurrency) {
+    const batch = messages.slice(start, start + concurrency)
+    const localizedBatch = await Promise.all(
+      batch.map(message => localizeAssistantMessage(message, locale, signal))
+    )
+    localizedBatch.forEach(({ message, error }) => {
+      localizedMessages.push(message)
+      if (error) errors.push(error)
+    })
+  }
+  return { messages: localizedMessages, errors }
+}
+
+async function localizeHistoryMessages(messages, locale, signal) {
+  const assistantMessages = messages
+    .filter(message => message.role === 'assistant')
+    .map(message => ({ id: message.id, from: 'assistant', text: message.content }))
+  const localized = await localizeAssistantMessages(assistantMessages, locale, signal)
+  const localizedById = new Map(localized.messages.map(message => [message.id, message]))
+  return {
+    messages: messages.map(message => ({
+      ...message,
+      displayContent: message.role === 'assistant'
+        ? localizedById.get(message.id)?.text || message.content
+        : message.content
+    })),
+    errors: localized.errors
+  }
+}
+
 export default function PatientDashboard({ locale = 'en', onLocaleChange, previewMode = false }) {
   const [activeView, setActiveView] = useState('chat')
   const [messages, setMessages] = useState([])
@@ -327,6 +398,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [isDriveConnecting, setIsDriveConnecting] = useState(false)
   const [startupProgress, setStartupProgress] = useState(null)
   const messageEndRef = useRef(null)
+  const messagesRef = useRef(messages)
+  const historyMessagesRef = useRef(historyMessages)
+  const localeRef = useRef(locale)
   const sessionIdRef = useRef('')
   const conversationIdRef = useRef('')
   const authUserRef = useRef(null)
@@ -337,6 +411,29 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const mountedRef = useRef(false)
   const fileInputRef = useRef(null)
   const drivePreviewObjectUrlRef = useRef('')
+  messagesRef.current = messages
+  historyMessagesRef.current = historyMessages
+  localeRef.current = locale
+
+  const prepareAssistantMessage = async (message, signal) => {
+    let targetLocale
+    let localized
+    do {
+      targetLocale = localeRef.current
+      localized = await localizeAssistantMessage(message, targetLocale, signal)
+    } while (targetLocale !== localeRef.current)
+    return localized
+  }
+
+  const prepareHistoryMessages = async messagesToLocalize => {
+    let targetLocale
+    let localized
+    do {
+      targetLocale = localeRef.current
+      localized = await localizeHistoryMessages(messagesToLocalize, targetLocale)
+    } while (targetLocale !== localeRef.current)
+    return localized
+  }
 
   useEffect(() => {
     document.body.classList.add('dashboard-body')
@@ -814,7 +911,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         .eq('user_id', authUser.id)
         .order('created_at', { ascending: true })
       if (error) throw error
-      setHistoryMessages(data || [])
+      const localized = await prepareHistoryMessages(data || [])
+      setHistoryMessages(localized.messages)
+      if (localized.errors.length) {
+        setNotice(`Some saved assistant messages could not be translated. The original text is shown. ${localized.errors[0]}`)
+      }
     } catch (error) {
       setNotice(`Could not load this conversation: ${error.message}`)
     } finally {
@@ -1058,16 +1159,25 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         setDoctorQuestionAnswers([])
         setDoctorQuestionOriginalSummary(reply.summary || '')
       }
-      const firstMessage = hasDoctorQuestions
+      const originalFirstMessage = hasDoctorQuestions
         ? { id: Date.now(), from: 'assistant', text: `Additional questions from your doctor:\n\n${doctorQuestions[0]}` }
         : { id: Date.now(), from: 'assistant', ...reply, text: getLiveReplyText(reply) }
-      setMessages([firstMessage])
-      await saveMessage(conversation.id, 'assistant', firstMessage.text)
+      const firstMessage = await prepareAssistantMessage(
+        originalFirstMessage,
+        controller.signal
+      )
+      setMessages([firstMessage.message])
+      await saveMessage(conversation.id, 'assistant', originalFirstMessage.text)
       if (!hasDoctorQuestions) await updateConversation(result.status, { summary: reply.summary })
       void refreshChatHistory().catch(error => {
         console.warn('Could not refresh chat history after starting the interview.', error)
       })
-      setNotice(cleanupWarning)
+      setNotice([
+        cleanupWarning,
+        firstMessage.error
+          ? `The first assistant message could not be translated. The original text is shown. ${firstMessage.error}`
+          : ''
+      ].filter(Boolean).join(' '))
       if (reply.summary && !hasDoctorQuestions) {
         void saveSummaryPdfToDrive(conversation.id, reply.summary)
       }
@@ -1125,6 +1235,38 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   }, [messages])
 
   useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    const updateChatLanguage = async () => {
+      const currentAssistantMessages = messagesRef.current.filter(message => message.from === 'assistant')
+      const currentHistoryMessages = historyMessagesRef.current
+      const [localizedMessages, localizedHistory] = await Promise.all([
+        localizeAssistantMessages(currentAssistantMessages, locale, controller.signal),
+        localizeHistoryMessages(currentHistoryMessages, locale, controller.signal)
+      ])
+      if (!active) return
+
+      const localizedById = new Map(localizedMessages.messages.map(message => [message.id, message]))
+      setMessages(current => current.map(message => localizedById.get(message.id) || message))
+      setHistoryMessages(localizedHistory.messages)
+      const firstError = localizedMessages.errors[0] || localizedHistory.errors[0]
+      if (firstError) {
+        setNotice(`Some assistant messages could not be translated. The original text is shown. ${firstError}`)
+      }
+    }
+
+    void updateChatLanguage().catch(error => {
+      if (active && !controller.signal.aborted) {
+        setNotice(`Could not update the chat language: ${error.message}`)
+      }
+    })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [locale])
+
+  useEffect(() => {
     const observer = new IntersectionObserver(entries => entries.forEach(entry => {
       if (entry.isIntersecting) {
         entry.target.classList.add('is-visible')
@@ -1151,23 +1293,37 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setIsLoading(true)
       setDraft('')
       try {
+        const englishText = await translateToEnglish(text, localeRef.current)
         await saveMessage(conversationIdRef.current, 'patient', text)
         setMessages(current => [...current, { id: Date.now(), from: 'patient', text }])
-        const answers = [...doctorQuestionAnswers, text]
+        const answers = [...doctorQuestionAnswers, englishText]
         setDoctorQuestionAnswers(answers)
         const nextIndex = doctorQuestionIndex + 1
         if (nextIndex < doctorQuestions.length) {
           setDoctorQuestionIndex(nextIndex)
           const nextText = `Additional questions from your doctor:\n\n${doctorQuestions[nextIndex]}`
-          setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', text: nextText }])
+          const nextMessage = await prepareAssistantMessage(
+            { id: Date.now() + 1, from: 'assistant', text: nextText }
+          )
+          setMessages(current => [...current, nextMessage.message])
           await saveMessage(conversationIdRef.current, 'assistant', nextText)
+          if (nextMessage.error) {
+            setNotice(`The next assistant message could not be translated. The original text is shown. ${nextMessage.error}`)
+          }
         } else {
           const finalSummary = appendDoctorQuestionsToSummary(doctorQuestionOriginalSummary, doctorQuestions, answers)
           setDoctorQuestionActive(false)
           setSessionStatus('completed')
           await updateConversation('completed', { summary: finalSummary })
-          setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', text: 'Additional questions complete. Interview complete.' }])
-          await saveMessage(conversationIdRef.current, 'assistant', 'Additional questions complete. Interview complete.')
+          const finalText = 'Additional questions complete. Interview complete.'
+          const finalMessage = await prepareAssistantMessage(
+            { id: Date.now() + 1, from: 'assistant', text: finalText }
+          )
+          setMessages(current => [...current, finalMessage.message])
+          await saveMessage(conversationIdRef.current, 'assistant', finalText)
+          if (finalMessage.error) {
+            setNotice(`The completion message could not be translated. The original text is shown. ${finalMessage.error}`)
+          }
           void saveSummaryPdfToDrive(conversationIdRef.current, finalSummary)
           void refreshChatHistory().catch(error => console.warn('Could not refresh chat history after doctor questions.', error))
         }
@@ -1195,6 +1351,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     let patientMessageSaved = false
     const isFirstPatientAnswer = !messages.some(message => message.from === 'patient')
     try {
+      const englishText = await translateToEnglish(text, localeRef.current, controller.signal)
       await waitForClinicalService(controller.signal)
       await saveMessage(conversationIdRef.current, 'patient', text)
       patientMessageSaved = true
@@ -1203,7 +1360,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       const result = await requestClinicalApi(`/api/v1/sessions/${encodeURIComponent(sessionId)}/responses`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ patient_response: text }),
+        body: JSON.stringify({ patient_response: englishText }),
         signal: controller.signal
       })
       clinicalServiceReadyAtRef.current = Date.now()
@@ -1218,20 +1375,35 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         setDoctorQuestionAnswers([])
         setDoctorQuestionOriginalSummary(reply.summary || '')
         const doctorQuestionText = `Additional questions from your doctor:\n\n${doctorQuestions[0]}`
-        setMessages(current => [...current, { id: Date.now() + 1, from: 'assistant', text: doctorQuestionText }])
+        const doctorQuestionMessage = await prepareAssistantMessage(
+          { id: Date.now() + 1, from: 'assistant', text: doctorQuestionText },
+          controller.signal
+        )
+        setMessages(current => [...current, doctorQuestionMessage.message])
         await saveMessage(conversationIdRef.current, 'assistant', doctorQuestionText)
+        if (doctorQuestionMessage.error) {
+          setNotice(`The next assistant message could not be translated. The original text is shown. ${doctorQuestionMessage.error}`)
+        }
       } else {
-        setMessages(current => [...current, {
+        const originalAssistantMessage = {
           id: Date.now() + 1,
           from: 'assistant',
           ...reply,
           text: liveReplyText
-        }])
+        }
+        const assistantMessage = await prepareAssistantMessage(
+          originalAssistantMessage,
+          controller.signal
+        )
+        setMessages(current => [...current, assistantMessage.message])
         await saveMessage(conversationIdRef.current, 'assistant', liveReplyText)
         await updateConversation(result.status, {
           summary: reply.summary,
-          title: isFirstPatientAnswer ? text.slice(0, 64) || 'New consultation' : undefined
+          title: isFirstPatientAnswer ? englishText.slice(0, 64) || 'New consultation' : undefined
         })
+        if (assistantMessage.error) {
+          setNotice(`The assistant reply could not be translated. The original text is shown. ${assistantMessage.error}`)
+        }
       }
       void refreshChatHistory().catch(error => {
         console.warn('Could not refresh chat history after the interview response.', error)
@@ -1548,6 +1720,15 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     setNotice('Your doctor connection was updated.')
   }
 
+  const setLocalizedPrompt = async prompt => {
+    try {
+      setDraft(await translateToIndic(prompt, localeRef.current))
+      setNotice('')
+    } catch (error) {
+      setNotice(`Could not prepare this prompt in the selected language: ${error.message}`)
+    }
+  }
+
   const startVoiceInput = () => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) {
@@ -1555,7 +1736,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       return
     }
     const recognition = new Recognition()
-    recognition.lang = 'en-IN'
+    recognition.lang = speechRecognitionLocales[localeRef.current] || 'en-IN'
     recognition.onresult = event => {
       const transcript = event.results[0][0].transcript
       setDraft(current => `${current}${current ? ' ' : ''}${transcript}`)
@@ -1737,6 +1918,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
                   {message.suggestions.map(suggestion => <button
                     key={suggestion}
                     type="button"
+                    data-preserve-text
                     disabled={isLoading || sessionStatus !== 'active'}
                     onClick={() => setDraft(suggestion)}
                   >{suggestion}</button>)}
@@ -1778,8 +1960,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             </form>
             <div className="dash-prompt-row">
               <span className="dash-saved-prompts-label"><span aria-hidden="true">✦</span> Saved prompts</span>
-              <button disabled={isLoading || sessionStatus !== 'active'} onClick={() => setDraft("I don't know.")}>I’m not sure</button>
-              <button disabled={isLoading || sessionStatus !== 'active'} onClick={() => setDraft('I prefer not to answer.')}>Prefer not to answer</button>
+              <button disabled={isLoading || sessionStatus !== 'active'} onClick={() => void setLocalizedPrompt("I don't know.")}>I’m not sure</button>
+              <button disabled={isLoading || sessionStatus !== 'active'} onClick={() => void setLocalizedPrompt('I prefer not to answer.')}>Prefer not to answer</button>
             </div>
             <p className="dash-disclaimer">This tool helps organize what you share. It does not provide diagnoses or urgent medical care.</p>
           </div>
@@ -1878,7 +2060,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               {isHistoryLoading ? <p role="status">Loading conversation…</p> : <div className="dash-history-transcript">
                 {visibleHistoryMessages.map(message => <article key={message.id} className={`dash-transcript-message ${message.role === 'patient' ? 'patient' : 'assistant'}`}>
                   <small>{message.role === 'patient' ? 'You' : 'HomeoCliniQ assistant'} · {formatDate(message.created_at)}</small>
-                  <p>{message.content}</p>
+                  <p data-preserve-text>{message.displayContent ?? message.content}</p>
                 </article>)}
                 {!visibleHistoryMessages.length && <p className="dash-empty-state">No saved messages in this conversation.</p>}
               </div>}

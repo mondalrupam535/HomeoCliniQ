@@ -4,6 +4,11 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
+      '/api/translation/to-english': {
+        target: 'https://language-translator-bice-two.vercel.app',
+        changeOrigin: true,
+        rewrite: path => path.replace(/^\/api\/translation\/to-english$/, '/api/translate')
+      },
       '/api/translation': {
         target: 'https://english-to-indic-translator.vercel.app',
         changeOrigin: true,

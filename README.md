@@ -19,8 +19,10 @@ The local `npm run dev` workflow continues to use the local clinical API.
 
 ## Language translation
 
-The language selector uses the English-to-Indic translation service hosted at
-`https://english-to-indic-translator.vercel.app`. Requests are sent through a
-same-origin translation proxy so the browser does not need cross-origin access
-to that service. Local development uses the same hosted translator; IndicTrans2
-does not need to be installed or started for language translation.
+The language selector and patient chat use hosted English-to-Indic and
+Indic-to-English translators through same-origin proxy endpoints. Patient chat
+messages are sent to the clinical interview service in English, and assistant
+replies are translated into the selected language before display. Original
+patient messages are kept in chat history; assistant messages are stored in
+English. Local development uses the hosted translation services, so IndicTrans2
+does not need to be installed or started.

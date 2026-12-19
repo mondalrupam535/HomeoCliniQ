@@ -1,34 +1,11 @@
 import { cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from 'react'
 import { languages } from './content.js'
+import { modelLanguageCodes } from './translationLanguages.js'
 import './localization.css'
 
 const translatedAttributes = ['aria-label', 'placeholder', 'title']
 const cachePrefix = 'homeocliniq-ui-translations-v1:'
 const translationConcurrency = 4
-const modelLanguageCodes = {
-  as: 'asm_Beng',
-  bn: 'ben_Beng',
-  brx: 'brx_Deva',
-  doi: 'doi_Deva',
-  gu: 'guj_Gujr',
-  hi: 'hin_Deva',
-  kn: 'kan_Knda',
-  ks: 'kas_Arab',
-  kok: 'gom_Deva',
-  mai: 'mai_Deva',
-  ml: 'mal_Mlym',
-  mni: 'mni_Mtei',
-  mr: 'mar_Deva',
-  ne: 'npi_Deva',
-  or: 'ory_Orya',
-  pa: 'pan_Guru',
-  sa: 'san_Deva',
-  sat: 'sat_Olck',
-  sd: 'snd_Arab',
-  ta: 'tam_Taml',
-  te: 'tel_Telu',
-  ur: 'urd_Arab'
-}
 const preservedPhrases = new Set(['HomeoClini', 'Q', 'RX', 'PDF', 'JPG', 'AM', 'RS', 'AP', 'MD', 'KR'])
 const pendingTranslations = new Map()
 
