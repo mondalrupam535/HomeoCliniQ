@@ -1336,12 +1336,64 @@ a.dash-profile:focus-visible {
 
 .dash-doctor-search input {
   width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
+  min-height: 50px;
+  padding: 12px 16px;
   border: 1px solid #dce8e6;
-  border-radius: 10px;
-  background: #f8fbfa;
+  border-radius: 12px;
+  background: #fff;
   color: #35535a;
+}
+
+.dash-doctor-current {
+  padding: 4px 0 14px;
+  border: 0;
+  border-bottom: 1px solid #e2ecea;
+  background: transparent;
+}
+
+.dash-doctor-messages {
+  display: grid;
+  gap: 10px;
+}
+
+.dash-doctor-message {
+  display: grid;
+  gap: 5px;
+  padding: 14px 0;
+  border-bottom: 1px solid #e8efed;
+}
+
+.dash-doctor-message strong {
+  color: #26484f;
+}
+
+.dash-doctor-message p {
+  color: #4f686d;
+}
+
+.dash-doctor-message small {
+  color: #91a09f;
+}
+
+.dash-connected-doctor-link {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid #e2ecea;
+  background: transparent;
+  color: #35535a;
+  text-align: left;
+}
+
+.dash-connected-doctor-link strong {
+  color: #26484f;
+  font-size: 1rem;
+}
+
+.dash-connected-doctor-link small {
+  color: #819594;
 }
 
 .dash-doctor-results {

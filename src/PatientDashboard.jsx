@@ -1580,7 +1580,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             <h1>{activeView === 'chat' ? 'What would you like to share?' : activeView === 'gallery' ? 'Your health gallery' : activeView === 'history' ? 'Past conversations' : 'Your doctor connection'}</h1>
             <p className="dash-subtitle">{activeView === 'chat' ? 'Take your time. You can type, speak, or add files to your gallery.' : activeView === 'gallery' ? 'Prescriptions, reports, and images you’ve added.' : activeView === 'history' ? 'Review saved transcripts and completed case summaries.' : 'Doctor details will appear here when a real connection is available.'}</p>
           </div>
-          <span className="dash-demo-badge"><span /> {previewMode ? 'Preview only' : 'Account data'}</span>
+          <span className="dash-demo-badge">
+            <span />
+            {previewMode ? 'Preview only' : connectedDoctor ? `Connected to ${connectedDoctor.display_name}` : 'Account data'}
+          </span>
         </div>}
 
         {notice && <p className="dash-notice" data-preserve-text role="status">{notice}<button onClick={() => setNotice('')} aria-label="Dismiss notice"><Icon name="close" size={15} /></button></p>}
@@ -1759,21 +1762,7 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         </div>}
 
         {activeView === 'doctor' && <div className="dash-doctor-view dash-reveal">
-          {connectedDoctor ? (
-            <section className="dash-doctor-current">
-              <p className="dash-eyebrow">CONNECTED DOCTOR</p>
-              <h2 data-preserve-text>{connectedDoctor.display_name}</h2>
-              <p data-preserve-text>{connectedDoctor.clinic_name}</p>
-            </section>
-          ) : (
-            <div className="dash-empty-state dash-doctor-empty-state">
-              <Icon name="doctor" size={24} />
-              <h2>No doctor details available</h2>
-              <p>A real doctor connection has not been set up for this account yet.</p>
-            </div>
-          )}
           <section className="dash-doctor-search">
-            <h3>{connectedDoctor ? 'Change doctor' : 'Find and connect to a doctor'}</h3>
             <input
               type="search"
               value={doctorSearch}
@@ -1804,14 +1793,35 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
                 )) : <p>No doctors found.</p>}
               </div>
             )}
-            <button
-              type="button"
-              className="dash-doctor-connect"
-              onClick={() => void connectDoctor()}
-              disabled={previewMode || isSavingDoctor || !selectedDoctorId}
-            >
-              {isSavingDoctor ? 'Saving…' : connectedDoctor ? 'Update doctor connection' : 'Connect doctor'}
-            </button>
+            {selectedDoctorId && (
+              <button
+                type="button"
+                className="dash-doctor-connect"
+                onClick={() => void connectDoctor()}
+                disabled={previewMode || isSavingDoctor}
+              >
+                {isSavingDoctor ? 'Saving…' : connectedDoctor ? 'Update doctor connection' : 'Connect doctor'}
+              </button>
+            )}
+          </section>
+
+          {connectedDoctor && (
+            <section className="dash-doctor-current">
+              <p className="dash-eyebrow">CONNECTED DOCTOR</p>
+              <h2 data-preserve-text>{connectedDoctor.display_name}</h2>
+              <p data-preserve-text>{connectedDoctor.clinic_name}</p>
+            </section>
+          )}
+
+          <section className="dash-doctor-messages">
+            <div className="dash-section-toolbar"><div><strong>Messages from your doctor</strong></div></div>
+            {doctorNotifications.length > 0 ? doctorNotifications.map(notification => (
+              <article className="dash-doctor-message" key={notification.id}>
+                <strong data-preserve-text>{notification.title || connectedDoctor?.display_name || 'Your doctor'}</strong>
+                <p data-preserve-text>{notification.body}</p>
+                <small data-preserve-text>{formatDate(notification.created_at)}</small>
+              </article>
+            )) : <p className="dash-empty-state">No messages from your doctor yet.</p>}
           </section>
         </div>}
       </div>
@@ -1825,12 +1835,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
           {notificationAnchor === 'context' && notificationPopover}
         </div>
       </div>
-      <div className="dash-connected-card dash-scroll-reveal">
-        <p className="dash-eyebrow">MY DOCTOR</p>
-        <h2>{connectedDoctor?.display_name || 'No doctor connected'}</h2>
-        <p>{connectedDoctor?.clinic_name || 'Doctor details will appear here when a real connection is available.'}</p>
-        <button onClick={() => setActiveView('doctor')}>View details <Icon name="arrow" size={15} /></button>
-      </div>
+      {connectedDoctor && <button className="dash-connected-doctor-link" onClick={() => setActiveView('doctor')}>
+        <span className="dash-eyebrow">MY DOCTOR</span>
+        <strong>{connectedDoctor.display_name}</strong>
+        <small>{connectedDoctor.clinic_name}</small>
+      </button>}
       <div className="dash-next-card dash-scroll-reveal">
         <div className="dash-card-heading"><span className="dash-mini-icon"><Icon name="calendar" size={16} /></span><span><strong>Appointments</strong><small>Upcoming</small></span></div>
         {upcomingAppointments.length > 0 ? (
