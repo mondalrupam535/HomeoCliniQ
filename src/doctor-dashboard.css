@@ -2926,24 +2926,26 @@ button.doctor-overview-case:hover {
 }
 
 .doctor-case-summary {
-  padding: 11px;
-  border: 1px solid #e4eeea;
-  border-radius: 10px;
-  background: #f8fbf9;
+  padding: 18px 18px 20px;
+  border: 1px solid #edf1ef;
+  border-radius: 3px;
+  background: #fff;
 }
 
 .doctor-case-summary h3 {
-  margin: 0 0 6px;
-  color: #597674;
-  font-size: .67rem;
+  margin: 0 0 18px;
+  color: #6d8582;
+  font-size: .68rem;
+  font-weight: 650;
 }
 
 .doctor-case-summary p {
   margin: 0;
-  color: #6e8584;
-  font-size: .68rem;
-  line-height: 1.55;
+  color: #536d6d;
+  font-size: .66rem;
+  line-height: 1.48;
   white-space: pre-wrap;
+  text-align: left;
 }
 
 .doctor-message-thread {
