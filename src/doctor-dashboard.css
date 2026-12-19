@@ -660,8 +660,9 @@ body.doctor-dashboard-body {
 }
 
 .doctor-patient-avatar {
-  display: grid;
-  place-items: center;
+  display: flex;
+  justify-content: center;
+  align-items: center;
   width: 36px;
   height: 36px;
   flex: none;
