@@ -3793,6 +3793,12 @@ button.doctor-overview-case:hover {
 }
 
 /* Simple doctor message layout */
+.doctor-patient-chats-heading {
+  margin: 0 0 -8px;
+  color: #426866;
+  font-size: .78rem;
+}
+
 .doctor-message-thread {
   display: block;
   max-height: 260px;

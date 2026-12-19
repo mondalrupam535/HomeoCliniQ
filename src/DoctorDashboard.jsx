@@ -1006,6 +1006,7 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                         ))}
                       </div>
                     </div>
+                    <h3 className="doctor-patient-chats-heading">Patient chats</h3>
                     <div className="doctor-message-thread" aria-live="polite">
                       {caseMessages.length > 0 ? caseMessages.map((message) => (
                         <article
