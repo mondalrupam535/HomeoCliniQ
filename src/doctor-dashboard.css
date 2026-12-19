@@ -3847,3 +3847,38 @@ button.doctor-overview-case:hover {
 .doctor-message-thread>.doctor-message-empty {
   margin: 0;
 }
+
+/* Completed cases list cards */
+.doctor-case-list {
+  gap: 10px;
+  padding: 12px;
+  background: transparent;
+}
+
+.doctor-case-list-item {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-height: 72px;
+  box-sizing: border-box;
+  padding: 13px 14px;
+  border: 1px solid #e2ece8;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 5px 14px rgba(43, 104, 99, .08);
+}
+
+.doctor-case-list-item:hover,
+.doctor-case-list-item.active {
+  background: #f2f8f5;
+  box-shadow: 0 7px 18px rgba(43, 104, 99, .12);
+}
+
+.doctor-case-list-item strong {
+  font-size: .72rem;
+}
+
+.doctor-case-list-item small {
+  align-self: end;
+  font-size: .58rem;
+}

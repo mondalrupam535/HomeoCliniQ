@@ -968,7 +968,6 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                     onClick={() => setSelectedConversationId(item.id)}
                   >
                     <strong data-preserve-text>{patientName(item.patient)}</strong>
-                    <span data-preserve-text>{item.summary}</span>
                     <small data-preserve-text>{formatDateTime(item.completed_at || item.created_at, locale)}</small>
                   </button>
                 )) : (
