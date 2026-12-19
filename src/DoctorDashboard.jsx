@@ -55,7 +55,7 @@ async function loadDoctorWorkspace(doctorId) {
       .from('doctor_notifications')
       .select('id, notification_type, patient_user_id, conversation_id, title, body, created_at, read_at')
       .eq('recipient_user_id', doctorId)
-      .eq('notification_type', 'new_case')
+      .in('notification_type', ['new_case', 'patient_connected'])
       .order('created_at', { ascending: false })
       .limit(30),
   ])
@@ -169,10 +169,25 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
   const [isSendingMessage, setIsSendingMessage] = useState(false)
   const [dashboardError, setDashboardError] = useState('')
   const [statusMessage, setStatusMessage] = useState('')
+  const [now, setNow] = useState(() => new Date())
+  const [dismissingNotificationIds, setDismissingNotificationIds] = useState([])
+  const [dismissedAppointmentIds, setDismissedAppointmentIds] = useState([])
 
   const selectedCase = cases.find((item) => item.id === selectedConversationId) || null
   const unreadCaseCount = notifications.filter((item) => !item.read_at).length
-  const notificationCount = appointments.length + unreadCaseCount
+  const appointmentReminders = appointments.filter((item) => {
+    const scheduledAt = new Date(item.scheduled_at)
+    const millisecondsUntilAppointment = scheduledAt.getTime() - now.getTime()
+    return !dismissedAppointmentIds.includes(item.id)
+      && millisecondsUntilAppointment >= 0
+      && millisecondsUntilAppointment <= 60 * 60 * 1000
+  })
+  const notificationCount = appointmentReminders.length + unreadCaseCount
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60 * 1000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   const createCasePdf = async (caseItem) => {
     const { createCaseSummaryPdf } = await import('./caseSummaryPdf.js')
@@ -540,11 +555,36 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
 
   const currentPage = navigationItems.find((item) => item.id === activeView)
   const openCaseFromNotification = (notification) => {
-    if (notification.conversation_id) {
+    if (notification.notification_type === 'patient_connected') {
+      setActiveView('patients')
+      setNotificationOpen(false)
+    } else if (notification.conversation_id) {
       setSelectedConversationId(notification.conversation_id)
       setActiveView('messages')
       setNotificationOpen(false)
     }
+  }
+
+  const dismissAppointmentReminder = (appointmentId) => {
+    setDismissedAppointmentIds((current) => [...current, appointmentId])
+  }
+
+  const dismissNotification = (notification) => {
+    if (dismissingNotificationIds.includes(notification.id)) return
+    setDismissingNotificationIds((current) => [...current, notification.id])
+    window.setTimeout(async () => {
+      if (supabase) {
+        const { error } = await supabase
+          .from('doctor_notifications')
+          .delete()
+          .eq('id', notification.id)
+          .eq('recipient_user_id', authUser.id)
+        if (error) setDashboardError(error.message || 'Could not dismiss the notification.')
+      }
+      setNotifications((current) => current.filter((item) => item.id !== notification.id))
+      setDismissingNotificationIds((current) => current.filter((id) => id !== notification.id))
+      openCaseFromNotification(notification)
+    }, 220)
   }
 
   return (
@@ -625,41 +665,46 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                     </button>
                   </div>
 
-                  <h3>New patient cases</h3>
+                  <h3>New patient activity</h3>
                   {notifications.length > 0 ? (
                     <div className="doctor-notification-list">
                       {notifications.map((item) => (
                         <button
                           key={item.id}
-                          className={`doctor-notification-item${item.read_at ? '' : ' unread'}`}
+                          className={`doctor-notification-item${item.read_at ? '' : ' unread'}${dismissingNotificationIds.includes(item.id) ? ' dismissing' : ''}`}
                           type="button"
-                          onClick={() => openCaseFromNotification(item)}
+                          onClick={() => dismissNotification(item)}
                         >
-                          <strong data-preserve-text>{item.title || 'A patient completed a case'}</strong>
-                          <span data-preserve-text>{item.body || 'Open the completed case to review it.'}</span>
+                          <strong data-preserve-text>{item.title || (item.notification_type === 'patient_connected' ? 'A patient connected' : 'A patient completed a case')}</strong>
+                          <span data-preserve-text>{item.body || 'Open to review the patient activity.'}</span>
                           <small data-preserve-text>{formatDateTime(item.created_at, locale)}</small>
                         </button>
                       ))}
                     </div>
                   ) : (
-                    <p className="doctor-notification-empty">No new patient cases.</p>
+                    <p className="doctor-notification-empty">No new patient activity.</p>
                   )}
 
-                  <h3>Upcoming appointments</h3>
-                  {appointments.length > 0 ? (
+                  <h3>Appointment reminders</h3>
+                  {appointmentReminders.length > 0 ? (
                     <div className="doctor-notification-list">
-                      {appointments.slice(0, 5).map((item) => {
+                      {appointmentReminders.slice(0, 5).map((item) => {
                         const patient = patients.find((entry) => entry.user_id === item.patient_id)
                         return (
-                          <div className="doctor-notification-item appointment" key={item.id}>
+                          <button
+                            className="doctor-notification-item appointment"
+                            key={item.id}
+                            type="button"
+                            onClick={() => dismissAppointmentReminder(item.id)}
+                          >
                             <strong data-preserve-text>{patientName(patient)}</strong>
                             <span data-preserve-text>{formatDateTime(item.scheduled_at, locale)} · {appointmentTypes[item.visit_type] || item.visit_type}</span>
-                          </div>
+                          </button>
                         )
                       })}
                     </div>
                   ) : (
-                    <p className="doctor-notification-empty">No upcoming appointments.</p>
+                    <p className="doctor-notification-empty">No appointments in the next hour.</p>
                   )}
                 </section>
               )}

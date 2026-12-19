@@ -2551,6 +2551,18 @@ button.doctor-notification-item:hover {
   background: #f3faf6;
 }
 
+.doctor-notification-item.dismissing {
+  pointer-events: none;
+  animation: doctor-notification-dismiss .22s ease-in forwards;
+}
+
+@keyframes doctor-notification-dismiss {
+  to {
+    opacity: 0;
+    transform: translateX(120%);
+  }
+}
+
 .doctor-notification-item.unread {
   border-color: #d7ebe2;
   background: #f4faf6;
