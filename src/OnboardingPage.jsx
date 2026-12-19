@@ -230,7 +230,7 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
     </header>
 
     <div className="onboarding-shell">
-      <aside className={`onboarding-intro${isDoctor ? '' : ' onboarding-intro--patient'}`}>
+      <aside className={`onboarding-intro${isDoctor ? ' onboarding-intro--doctor' : ' onboarding-intro--patient'}`}>
         <p className="onboarding-eyebrow">{isDoctor ? doctorProfile ? 'PRACTICE SETTINGS' : 'DOCTOR ONBOARDING' : 'PATIENT ONBOARDING'}</p>
         <h1>{isDoctor ? doctorProfile ? 'Update your practice' : 'Set up your practice' : 'Help your doctor prepare'}</h1>
         <p>{isDoctor
@@ -242,7 +242,7 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
             ? 'You can review these details before they are shared with patients.'
             : 'Only share health details that are relevant to your care. You can leave optional fields blank.'}</p>
         </div>
-        {!isDoctor && <a className="onboarding-photo-credit" href="https://unsplash.com/photos/doctor-writing-notes-while-patient-sits-opposite-XjpH81N6rDc" target="_blank" rel="noreferrer">Photo by Vitaly Gariev / Unsplash</a>}
+        <a className="onboarding-photo-credit" href="https://unsplash.com/photos/doctor-writing-notes-while-patient-sits-opposite-XjpH81N6rDc" target="_blank" rel="noreferrer">Photo by Vitaly Gariev / Unsplash</a>
       </aside>
 
       <section className="onboarding-form-panel">
