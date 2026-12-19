@@ -1311,6 +1311,87 @@ a.dash-profile:focus-visible {
   gap: 17px;
 }
 
+.dash-doctor-current,
+.dash-doctor-search {
+  padding: 20px;
+  border: 1px solid #e2ecea;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.dash-doctor-current h2,
+.dash-doctor-search h3 {
+  margin: 5px 0 7px;
+  color: #26484f;
+}
+
+.dash-doctor-current>p:last-child {
+  color: #819594;
+}
+
+.dash-doctor-search {
+  display: grid;
+  gap: 10px;
+}
+
+.dash-doctor-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dce8e6;
+  border-radius: 10px;
+  background: #f8fbfa;
+  color: #35535a;
+}
+
+.dash-doctor-results {
+  display: grid;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid #dfeaea;
+  border-radius: 12px;
+  background: #f8fbfb;
+}
+
+.dash-doctor-results button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: #35535a;
+  text-align: left;
+}
+
+.dash-doctor-results button:hover,
+.dash-doctor-results button:focus-visible {
+  background: #edf7f5;
+}
+
+.dash-doctor-results button span,
+.dash-doctor-results>p {
+  color: #819594;
+  font-size: .78rem;
+}
+
+.dash-doctor-connect {
+  justify-self: start;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: #378f91;
+  color: #fff;
+  font-weight: 700;
+}
+
+.dash-doctor-connect:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
 .dash-section-toolbar {
   display: flex;
   align-items: center;

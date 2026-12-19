@@ -291,6 +291,11 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const [upcomingAppointments, setUpcomingAppointments] = useState([])
   const [notificationLoading, setNotificationLoading] = useState(false)
   const [notificationError, setNotificationError] = useState('')
+  const [availableDoctors, setAvailableDoctors] = useState([])
+  const [connectedDoctor, setConnectedDoctor] = useState(null)
+  const [doctorSearch, setDoctorSearch] = useState('')
+  const [selectedDoctorId, setSelectedDoctorId] = useState('')
+  const [isSavingDoctor, setIsSavingDoctor] = useState(false)
   const [selectedUpload, setSelectedUpload] = useState(null)
   const [chatHistory, setChatHistory] = useState([])
   const [activeHistory, setActiveHistory] = useState(null)
@@ -474,12 +479,22 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
 
         setAuthUser(user)
         authUserRef.current = user
-        const [profileResult, conversationsResult] = await Promise.all([
-          supabase.from('patient_profiles').select('full_name, age, gender, avatar_path').eq('user_id', user.id).maybeSingle(),
+        const [profileResult, conversationsResult, doctorsResult] = await Promise.all([
+          supabase.from('patient_profiles').select('full_name, age, gender, avatar_path, connected_doctor_id').eq('user_id', user.id).maybeSingle(),
           supabase.from('conversations').select('id, title, status, summary, created_at, updated_at, completed_at')
-            .eq('user_id', user.id).order('updated_at', { ascending: false })
+            .eq('user_id', user.id).order('updated_at', { ascending: false }),
+          supabase.from('doctor_profiles')
+            .select('user_id, display_name, clinic_name')
+            .eq('is_active', true)
+            .order('display_name')
         ])
         if (!active) return
+
+        if (doctorsResult.error) {
+          setNotice(`Could not load available doctors: ${doctorsResult.error.message}`)
+        } else {
+          setAvailableDoctors(doctorsResult.data || [])
+        }
 
         if (profileResult.error) {
           setNotice(`Could not load your patient profile: ${profileResult.error.message}`)
@@ -505,6 +520,23 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
             avatarPath: profileResult.data.avatar_path,
             avatarUrl
           })
+          if (profileResult.data.connected_doctor_id) {
+            const connectedId = profileResult.data.connected_doctor_id
+            const { data: doctor, error: doctorError } = await supabase
+              .from('doctor_profiles')
+              .select('user_id, display_name, clinic_name')
+              .eq('user_id', connectedId)
+              .maybeSingle()
+            if (active) {
+              if (doctorError) {
+                setNotice(`Could not load your connected doctor: ${doctorError.message}`)
+              } else if (doctor) {
+                setConnectedDoctor(doctor)
+                setDoctorSearch(`${doctor.display_name} · ${doctor.clinic_name}`)
+                setSelectedDoctorId(doctor.user_id)
+              }
+            }
+          }
         }
         if (conversationsResult.error) {
           setNotice(`Could not load chat history: ${conversationsResult.error.message}`)
@@ -1359,6 +1391,33 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     window.location.href = '/login?role=patient'
   }
 
+  const connectDoctor = async () => {
+    if (!authUser || !selectedDoctorId) {
+      setNotice('Choose a doctor from the matching results before connecting.')
+      return
+    }
+    const doctor = availableDoctors.find(item => item.user_id === selectedDoctorId)
+    if (!doctor) {
+      setNotice('The selected doctor is not available. Choose another doctor.')
+      return
+    }
+
+    setIsSavingDoctor(true)
+    setNotice('')
+    const { error } = await supabase
+      .from('patient_profiles')
+      .update({ connected_doctor_id: selectedDoctorId, updated_at: new Date().toISOString() })
+      .eq('user_id', authUser.id)
+    setIsSavingDoctor(false)
+    if (error) {
+      setNotice(`Could not update your doctor connection: ${error.message}`)
+      return
+    }
+    setConnectedDoctor(doctor)
+    setDoctorSearch(`${doctor.display_name} · ${doctor.clinic_name}`)
+    setNotice('Your doctor connection was updated.')
+  }
+
   const startVoiceInput = () => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) {
@@ -1387,6 +1446,9 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
   const activeGalleryFolder = galleryFolders.find(folder => folder.id === selectedGalleryFolder)
   const patientName = patientProfile?.name || authUser?.user_metadata?.full_name || authUser?.email || 'Patient'
   const patientInitials = patientName.split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'P'
+  const matchingDoctors = doctorSearch.trim()
+    ? availableDoctors.filter(doctor => `${doctor.display_name} ${doctor.clinic_name}`.toLowerCase().includes(doctorSearch.trim().toLowerCase()))
+    : []
   const latestConversation = chatHistory[0]
   const visibleHistoryMessages = historyMessages.filter(message => !isRawCompletionSummaryMessage(message))
   const notificationPopover = <div className="dash-notification-popover" id="patient-notifications" role="dialog" aria-labelledby="patient-notifications-title">
@@ -1686,11 +1748,60 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         </div>}
 
         {activeView === 'doctor' && <div className="dash-doctor-view dash-reveal">
-          <div className="dash-empty-state dash-doctor-empty-state">
-            <Icon name="doctor" size={24} />
-            <h2>No doctor details available</h2>
-            <p>A real doctor connection has not been set up for this account yet.</p>
-          </div>
+          {connectedDoctor ? (
+            <section className="dash-doctor-current">
+              <p className="dash-eyebrow">CONNECTED DOCTOR</p>
+              <h2 data-preserve-text>{connectedDoctor.display_name}</h2>
+              <p data-preserve-text>{connectedDoctor.clinic_name}</p>
+            </section>
+          ) : (
+            <div className="dash-empty-state dash-doctor-empty-state">
+              <Icon name="doctor" size={24} />
+              <h2>No doctor details available</h2>
+              <p>A real doctor connection has not been set up for this account yet.</p>
+            </div>
+          )}
+          <section className="dash-doctor-search">
+            <h3>{connectedDoctor ? 'Change doctor' : 'Find and connect to a doctor'}</h3>
+            <input
+              type="search"
+              value={doctorSearch}
+              placeholder={availableDoctors.length ? 'Type a doctor name' : 'No doctors available yet'}
+              autoComplete="off"
+              disabled={previewMode || !availableDoctors.length}
+              onChange={event => {
+                setDoctorSearch(event.target.value)
+                setSelectedDoctorId('')
+              }}
+            />
+            {doctorSearch.trim() && !selectedDoctorId && (
+              <div className="dash-doctor-results" role="listbox" aria-label="Matching doctors">
+                {matchingDoctors.length ? matchingDoctors.map(doctor => (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected="false"
+                    key={doctor.user_id}
+                    onClick={() => {
+                      setSelectedDoctorId(doctor.user_id)
+                      setDoctorSearch(`${doctor.display_name} · ${doctor.clinic_name}`)
+                    }}
+                  >
+                    <strong data-preserve-text>{doctor.display_name}</strong>
+                    <span data-preserve-text>{doctor.clinic_name}</span>
+                  </button>
+                )) : <p>No doctors found.</p>}
+              </div>
+            )}
+            <button
+              type="button"
+              className="dash-doctor-connect"
+              onClick={() => void connectDoctor()}
+              disabled={previewMode || isSavingDoctor || !selectedDoctorId}
+            >
+              {isSavingDoctor ? 'Saving…' : connectedDoctor ? 'Update doctor connection' : 'Connect doctor'}
+            </button>
+          </section>
         </div>}
       </div>
     </main>
@@ -1705,8 +1816,8 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       </div>
       <div className="dash-connected-card dash-scroll-reveal">
         <p className="dash-eyebrow">MY DOCTOR</p>
-        <h2>No doctor connected</h2>
-        <p>Doctor details will appear here when a real connection is available.</p>
+        <h2>{connectedDoctor?.display_name || 'No doctor connected'}</h2>
+        <p>{connectedDoctor?.clinic_name || 'Doctor details will appear here when a real connection is available.'}</p>
         <button onClick={() => setActiveView('doctor')}>View details <Icon name="arrow" size={15} /></button>
       </div>
       <div className="dash-next-card dash-scroll-reveal">

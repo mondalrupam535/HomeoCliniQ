@@ -20,6 +20,8 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
   const [patientProfile, setPatientProfile] = useState(null)
   const [doctorProfile, setDoctorProfile] = useState(null)
   const [doctors, setDoctors] = useState([])
+  const [doctorSearch, setDoctorSearch] = useState('')
+  const [selectedDoctorId, setSelectedDoctorId] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
   const [avatarFile, setAvatarFile] = useState(null)
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState('')
@@ -73,7 +75,13 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
         if (doctorsResult.error) {
           setNotice(`Could not load available doctors: ${doctorsResult.error.message}`)
         } else {
-          setDoctors(doctorsResult.data || [])
+          const availableDoctors = doctorsResult.data || []
+          setDoctors(availableDoctors)
+          if (profileResult.data?.connected_doctor_id) {
+            const connectedDoctor = availableDoctors.find(doctor => doctor.user_id === profileResult.data.connected_doctor_id)
+            setSelectedDoctorId(profileResult.data.connected_doctor_id)
+            setDoctorSearch(connectedDoctor ? `${connectedDoctor.display_name} · ${connectedDoctor.clinic_name}` : '')
+          }
         }
         const { data, error: profileError } = profileResult
         if (profileError) {
@@ -155,6 +163,10 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
       return
     }
     if (!isDoctor) {
+      if (!selectedDoctorId) {
+        setNotice('Choose a doctor from the matching results before saving.')
+        return
+      }
       const formData = new FormData(event.currentTarget)
       const previousAvatarPath = patientProfile?.avatar_path || null
       let uploadedAvatarPath = null
@@ -217,6 +229,9 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
   const patientName = patientProfile?.full_name || authUser?.user_metadata?.full_name || ''
   const patientInitials = patientName.split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'P'
   const displayedAvatarUrl = avatarPreviewUrl || avatarUrl
+  const matchingDoctors = doctorSearch.trim()
+    ? doctors.filter(doctor => `${doctor.display_name} ${doctor.clinic_name}`.toLowerCase().includes(doctorSearch.trim().toLowerCase()))
+    : []
 
   return <LocalizedTree locale={locale}><main className="onboarding-page">
     <header className="onboarding-header">
@@ -307,11 +322,39 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
             </label>
             <label>
               Doctor to connect with
-              <select name="doctorId" defaultValue={patientProfile?.connected_doctor_id || ''} required>
-                <option value="" disabled>{doctors.length ? 'Select a doctor' : 'No doctors available yet'}</option>
-                {doctors.map(doctor => <option value={doctor.user_id} key={doctor.user_id}>{doctor.display_name} · {doctor.clinic_name}</option>)}
-              </select>
-              <span className="onboarding-field-help">{doctors.length ? 'Choose the doctor who should receive your completed case.' : 'Doctor profiles will appear here after doctors complete their practice setup.'}</span>
+              <input
+                type="search"
+                value={doctorSearch}
+                placeholder={doctors.length ? 'Type a doctor name' : 'No doctors available yet'}
+                autoComplete="off"
+                disabled={!doctors.length}
+                onChange={event => {
+                  setDoctorSearch(event.target.value)
+                  setSelectedDoctorId('')
+                }}
+                required
+              />
+              <input type="hidden" name="doctorId" value={selectedDoctorId} />
+              {doctorSearch.trim() && !selectedDoctorId && (
+                <div className="onboarding-doctor-results" role="listbox" aria-label="Matching doctors">
+                  {matchingDoctors.length ? matchingDoctors.map(doctor => (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected="false"
+                      key={doctor.user_id}
+                      onClick={() => {
+                        setSelectedDoctorId(doctor.user_id)
+                        setDoctorSearch(`${doctor.display_name} · ${doctor.clinic_name}`)
+                      }}
+                    >
+                      <strong>{doctor.display_name}</strong>
+                      <span>{doctor.clinic_name}</span>
+                    </button>
+                  )) : <p className="onboarding-field-help">No doctors found.</p>}
+                </div>
+              )}
+              <span className="onboarding-field-help">{doctors.length ? 'Choose a matching doctor from the list.' : 'Doctor profiles will appear here after doctors complete their practice setup.'}</span>
             </label>
             <div className="onboarding-field-grid">
               <label>
