@@ -2211,6 +2211,12 @@ body.doctor-dashboard-body {
     border-radius: 9px;
     font-size: .58rem;
   }
+  .doctor-nav button>svg,
+  .doctor-nav a>svg {
+    display: block;
+    flex: 0 0 20px;
+    align-self: center;
+  }
   .doctor-nav button small {
     display: none;
   }
