@@ -2211,6 +2211,9 @@ body.doctor-dashboard-body {
     border-radius: 9px;
     font-size: .58rem;
   }
+  .doctor-nav button {
+    position: relative;
+  }
   .doctor-nav button>svg,
   .doctor-nav a>svg {
     display: block;
@@ -2219,6 +2222,16 @@ body.doctor-dashboard-body {
   }
   .doctor-nav button small {
     display: none;
+  }
+  .doctor-nav-count {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 6px);
+    min-width: 17px;
+    height: 17px;
+    margin: 0;
+    padding: 0 4px;
+    border-radius: 50%;
   }
   .doctor-nav button>span,
   .doctor-nav a>span {
