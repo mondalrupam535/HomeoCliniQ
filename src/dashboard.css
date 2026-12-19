@@ -1311,27 +1311,10 @@ a.dash-profile:focus-visible {
   gap: 17px;
 }
 
-.dash-doctor-current,
-.dash-doctor-search {
-  padding: 20px;
-  border: 1px solid #e2ecea;
-  border-radius: 16px;
-  background: #fff;
-}
-
-.dash-doctor-current h2,
-.dash-doctor-search h3 {
-  margin: 5px 0 7px;
-  color: #26484f;
-}
-
-.dash-doctor-current>p:last-child {
-  color: #819594;
-}
-
 .dash-doctor-search {
   display: grid;
   gap: 10px;
+  width: 100%;
 }
 
 .dash-doctor-search input {
@@ -1401,7 +1384,7 @@ a.dash-profile:focus-visible {
   gap: 5px;
   padding: 6px;
   border: 1px solid #dfeaea;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #f8fbfb;
 }
 
