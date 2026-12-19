@@ -1328,10 +1328,26 @@ a.dash-profile:focus-visible {
 }
 
 .dash-doctor-current {
-  padding: 4px 0 14px;
-  border: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 36px;
+  padding: 7px 0;
   border-bottom: 1px solid #e2ecea;
-  background: transparent;
+  color: #819594;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-doctor-current .dash-eyebrow {
+  flex: none;
+  margin: 0 4px 0 0;
+}
+
+.dash-doctor-current strong {
+  color: #26484f;
+  font-size: .92rem;
 }
 
 .dash-doctor-messages {

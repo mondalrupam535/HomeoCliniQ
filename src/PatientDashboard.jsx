@@ -1762,6 +1762,14 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
         </div>}
 
         {activeView === 'doctor' && <div className="dash-doctor-view dash-reveal">
+          {connectedDoctor && (
+            <div className="dash-doctor-current">
+              <span className="dash-eyebrow">CONNECTED DOCTOR</span>
+              <strong data-preserve-text>{connectedDoctor.display_name}</strong>
+              <span aria-hidden="true">·</span>
+              <span data-preserve-text>{connectedDoctor.clinic_name}</span>
+            </div>
+          )}
           <section className="dash-doctor-search">
             <input
               type="search"
@@ -1804,14 +1812,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               </button>
             )}
           </section>
-
-          {connectedDoctor && (
-            <section className="dash-doctor-current">
-              <p className="dash-eyebrow">CONNECTED DOCTOR</p>
-              <h2 data-preserve-text>{connectedDoctor.display_name}</h2>
-              <p data-preserve-text>{connectedDoctor.clinic_name}</p>
-            </section>
-          )}
 
           <section className="dash-doctor-messages">
             <div className="dash-section-toolbar"><div><strong>Messages from your doctor</strong></div></div>
