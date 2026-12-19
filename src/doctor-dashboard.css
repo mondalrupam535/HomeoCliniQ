@@ -3396,16 +3396,83 @@ button.doctor-overview-case:hover {
   }
 
   .doctor-messages-workspace {
-    grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr);
-    gap: 9px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
   }
 
   .doctor-case-list {
-    padding: 9px;
+    display: none;
   }
 
   .doctor-case-conversation {
-    padding: 11px;
+    padding: 12px 11px 16px;
+  }
+
+  .doctor-case-conversation-heading {
+    display: grid;
+    gap: 10px;
+  }
+
+  .doctor-case-conversation-heading h2 {
+    color: #214951;
+    font-size: 1.15rem;
+  }
+
+  .doctor-case-conversation-heading p {
+    font-size: .67rem;
+  }
+
+  .doctor-case-pdf-actions {
+    justify-self: start;
+  }
+
+  .doctor-case-summary {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .doctor-message-thread {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .doctor-reply-form {
+    position: sticky;
+    bottom: 78px;
+    z-index: 3;
+    margin: 0 !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .doctor-page {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .doctor-page-heading {
+    display: none;
+  }
+
+  .doctor-messages-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .doctor-case-conversation {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .doctor-case-summary {
+    border: 1px solid #dfeae6;
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  .doctor-message-thread {
+    padding: 4px 0;
   }
 }
 
