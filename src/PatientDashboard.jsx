@@ -1002,7 +1002,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       setNotice(cleanupWarning)
       if (reply.summary) {
         void saveSummaryPdfToDrive(conversation.id, reply.summary)
-        void sendSummaryPdfToConnectedDoctor(conversation.id, reply.summary)
       }
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
@@ -1126,7 +1125,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       })
       if (reply.summary) {
         void saveSummaryPdfToDrive(conversationIdRef.current, reply.summary)
-        void sendSummaryPdfToConnectedDoctor(conversationIdRef.current, reply.summary)
       }
     } catch (error) {
       if (!controller.signal.aborted && mountedRef.current) {
@@ -1294,24 +1292,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
     } finally {
       summaryPdfSavingIdsRef.current.delete(conversationId)
       setSummaryPdfSavingIds(Array.from(summaryPdfSavingIdsRef.current))
-    }
-  }
-
-  const sendSummaryPdfToConnectedDoctor = async (conversationId, summary, createdAt = new Date().toISOString()) => {
-    if (previewMode || !authUser || !patientProfile?.connectedDoctorId || !supabase) return
-
-    try {
-      const { createCaseSummaryPdf } = await import('./caseSummaryPdf.js')
-      const pdfBlob = createCaseSummaryPdf(summary, { createdAt })
-      const storagePath = `${authUser.id}/case-summaries/${conversationId}.pdf`
-      const { error } = await supabase.storage.from(galleryBucket).upload(storagePath, pdfBlob, {
-        cacheControl: '3600',
-        contentType: 'application/pdf',
-        upsert: true
-      })
-      if (error) throw error
-    } catch (error) {
-      setNotice(`The case summary could not be sent to your doctor: ${error.message}`)
     }
   }
 

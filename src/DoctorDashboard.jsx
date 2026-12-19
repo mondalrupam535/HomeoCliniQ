@@ -152,7 +152,6 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
   const [cases, setCases] = useState([])
   const [appointments, setAppointments] = useState([])
   const [notifications, setNotifications] = useState([])
-  const [casePdfUrls, setCasePdfUrls] = useState({})
   const [selectedConversationId, setSelectedConversationId] = useState('')
   const [caseMessages, setCaseMessages] = useState([])
   const [messageDraft, setMessageDraft] = useState('')
@@ -175,6 +174,41 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
   const unreadCaseCount = notifications.filter((item) => !item.read_at).length
   const notificationCount = appointments.length + unreadCaseCount
 
+  const createCasePdf = async (caseItem) => {
+    const { createCaseSummaryPdf } = await import('./caseSummaryPdf.js')
+    return createCaseSummaryPdf(caseItem.summary, { createdAt: caseItem.completed_at || caseItem.created_at })
+  }
+
+  const viewCasePdf = async () => {
+    if (!selectedCase) return
+    try {
+      const pdfBlob = await createCasePdf(selectedCase)
+      const pdfUrl = URL.createObjectURL(pdfBlob)
+      const pdfWindow = window.open(pdfUrl, '_blank', 'noopener,noreferrer')
+      if (!pdfWindow) setDashboardError('Your browser blocked the PDF preview. Allow pop-ups for this page and try again.')
+      window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 60000)
+    } catch (error) {
+      setDashboardError(`Could not create the case PDF: ${error.message}`)
+    }
+  }
+
+  const downloadCasePdf = async () => {
+    if (!selectedCase) return
+    try {
+      const pdfBlob = await createCasePdf(selectedCase)
+      const pdfUrl = URL.createObjectURL(pdfBlob)
+      const link = document.createElement('a')
+      link.href = pdfUrl
+      link.download = `HomeoCliniQ-Case-Summary-${selectedCase.id.slice(0, 8)}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(pdfUrl), 1000)
+    } catch (error) {
+      setDashboardError(`Could not download the case PDF: ${error.message}`)
+    }
+  }
+
   const refreshPracticeData = async (doctorId, isCurrent = () => true) => {
     const workspace = await loadDoctorWorkspace(doctorId)
     if (!isCurrent()) return
@@ -183,13 +217,6 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
     setCases(workspace.cases)
     setAppointments(workspace.appointments)
     setNotifications(workspace.notifications)
-    const pdfEntries = await Promise.all(workspace.cases.map(async (item) => {
-      const path = `${item.user_id}/case-summaries/${item.id}.pdf`
-      const { data, error } = await supabase.storage.from('patient-gallery').createSignedUrl(path, 3600)
-      return [item.id, error ? '' : data?.signedUrl || '']
-    }))
-    if (!isCurrent()) return
-    setCasePdfUrls(Object.fromEntries(pdfEntries))
     setSelectedConversationId((current) => (
       workspace.cases.some((item) => item.id === current)
         ? current
@@ -829,16 +856,14 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                         <h2 data-preserve-text>{patientName(selectedCase.patient)}</h2>
                         <p>Completed case · <span data-preserve-text>{formatDateTime(selectedCase.completed_at || selectedCase.created_at, locale)}</span></p>
                       </div>
-                      {casePdfUrls[selectedCase.id] && (
-                        <a
-                          className="doctor-case-pdf"
-                          href={casePdfUrls[selectedCase.id]}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Open case PDF
-                        </a>
-                      )}
+                      <div className="doctor-case-pdf-actions">
+                        <button type="button" className="doctor-case-pdf" onClick={() => void viewCasePdf()}>
+                          View PDF
+                        </button>
+                        <button type="button" className="doctor-case-pdf" onClick={() => void downloadCasePdf()}>
+                          Download PDF
+                        </button>
+                      </div>
                     </div>
                     <div className="doctor-case-summary">
                       <h3>Case summary</h3>

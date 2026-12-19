@@ -350,9 +350,16 @@ body.doctor-dashboard-body {
   gap: 16px;
 }
 
+.doctor-case-pdf-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
 .doctor-case-pdf {
   flex: none;
   padding: 8px 12px;
+  border: 0;
   border-radius: 9px;
   background: #e8f3f0;
   color: #287e7d;
