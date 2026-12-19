@@ -1732,7 +1732,10 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
               {activeHistory.summary && <div className="dash-summary-card">
                 <strong>Case summary · Not a diagnosis</strong>
                 <div className="dash-summary-sections">
-                  {parseCaseSummary(activeHistory.summary).map(section => <section className="dash-summary-section" key={section.title}>
+                  {parseCaseSummary(activeHistory.summary).map(section => <section
+                    className={`dash-summary-section${/^patient profile|^safety screening/i.test(section.title) ? ' dash-summary-section--compact' : ''}`}
+                    key={section.title}
+                  >
                     <h3>{section.title}</h3>
                     <p>{section.content}</p>
                   </section>)}

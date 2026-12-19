@@ -1996,15 +1996,24 @@ a.dash-profile:focus-visible {
 
 .dash-summary-sections {
   display: grid;
+  justify-items: start;
   gap: 8px;
   margin: 10px 0;
 }
 
 .dash-summary-section {
+  justify-self: start;
+  width: 100%;
   padding: 9px 10px;
   border-left: 2px solid #a8cfc0;
   border-radius: 7px;
   background: #ffffffb8;
+  text-align: left;
+}
+
+.dash-summary-section--compact {
+  width: auto;
+  min-width: min(230px, 100%);
 }
 
 .dash-summary-section h3 {
