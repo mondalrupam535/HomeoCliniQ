@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import doctorPhoto from '../Auth-doctor-photo.png'
 import './auth.css'
 import { LocalizedTree, localizeValue } from './localization.jsx'
 import { isSupabaseConfigured, supabase } from './supabase.js'
@@ -140,12 +139,11 @@ export default function AuthPage({ mode, initialRole, locale }) {
   return <LocalizedTree locale={locale}><main className="auth-page">
     <div className="auth-shell">
       <aside className="auth-visual">
-        <img className="auth-photo" src={doctorPhoto} alt="" />
-        <div className="auth-visual-shade" />
-        <div className="auth-visual-pattern" aria-hidden="true" />
+        <img className="auth-tile" src="/tile-reference.png" alt="" aria-hidden="true" />
+        <img className="auth-photo" src="/nurse-reference.png" alt="Healthcare professional holding a clipboard" />
         <div className="auth-message">
           <span className="auth-quote-mark" aria-hidden="true">“</span>
-          <h2>Putting people first in every healthcare moment.</h2>
+          <h2>Putting<br />People first<br />in<br />Every<br />Healthcare<br />Moment</h2>
         </div>
       </aside>
 
