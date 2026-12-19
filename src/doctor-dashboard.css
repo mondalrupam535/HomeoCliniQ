@@ -2948,6 +2948,31 @@ button.doctor-overview-case:hover {
   text-align: left;
 }
 
+.doctor-case-summary-sections {
+  display: grid;
+  gap: 14px;
+  text-align: left;
+}
+
+.doctor-case-summary-section {
+  min-width: 0;
+}
+
+.doctor-case-summary-section h4 {
+  margin: 0 0 4px;
+  color: #4a7773;
+  font-size: .68rem;
+  font-weight: 700;
+}
+
+.doctor-case-summary-section p {
+  color: #536d6d;
+  font-size: .66rem;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .doctor-message-thread {
   display: grid;
   align-content: start;
@@ -2991,6 +3016,7 @@ button.doctor-overview-case:hover {
 .doctor-reply-form {
   gap: 8px;
   margin: 0 !important;
+  width: 100%;
 }
 
 .doctor-reply-form>label {
@@ -3007,11 +3033,13 @@ button.doctor-overview-case:hover {
 }
 
 .doctor-reply-form textarea {
-  min-height: 56px;
-  padding: 8px;
+  min-height: 64px;
+  max-height: 120px;
+  padding: 10px;
   border: 1px solid #e0ebe7;
   border-radius: 8px;
   background: #fbfdfc;
+  resize: vertical;
 }
 
 .doctor-reply-form>div>button {
@@ -3019,8 +3047,9 @@ button.doctor-overview-case:hover {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 36px;
-  padding: 0 10px;
+  min-height: 42px;
+  min-width: 76px;
+  padding: 0 14px;
   border: 0;
   border-radius: 8px;
   background: #398f8e;

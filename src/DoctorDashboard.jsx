@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import logo from '../HomeoCliniQ-logo.png'
 import { LocalePicker, LocalizedTree } from './localization.jsx'
 import { supabase } from './supabase.js'
+import { parseCaseSummary } from './caseSummary.js'
 import './doctor-dashboard.css'
 
 const initialQuestionSet = []
@@ -996,7 +997,14 @@ export default function DoctorDashboard({ locale = 'en', onLocaleChange }) {
                     </div>
                     <div className="doctor-case-summary">
                       <h3>Case summary</h3>
-                      <p data-preserve-text>{selectedCase.summary}</p>
+                      <div className="doctor-case-summary-sections">
+                        {parseCaseSummary(selectedCase.summary).map((section) => (
+                          <section className="doctor-case-summary-section" key={`${selectedCase.id}-${section.title}`}>
+                            <h4>{section.title}</h4>
+                            <p data-preserve-text>{section.content}</p>
+                          </section>
+                        ))}
+                      </div>
                     </div>
                     <div className="doctor-message-thread" aria-live="polite">
                       {caseMessages.length > 0 ? caseMessages.map((message) => (
