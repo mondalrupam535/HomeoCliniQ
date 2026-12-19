@@ -3791,3 +3791,45 @@ button.doctor-overview-case:hover {
     width: 100%;
   }
 }
+
+/* Final doctor messages layout. Keep bubbles compact and prevent thread items stretching. */
+.doctor-message-thread {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  max-height: 260px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 14px;
+}
+
+.doctor-message-thread>.doctor-message {
+  display: block;
+  width: fit-content;
+  max-width: min(78%, 620px);
+  align-self: flex-start;
+  animation: none;
+  overflow: visible;
+}
+
+.doctor-message-thread>.doctor-message.from-doctor {
+  align-self: flex-end;
+  flex-direction: initial;
+}
+
+.doctor-message-thread>.doctor-message>div {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px 3px;
+}
+
+.doctor-message-thread>.doctor-message p {
+  padding: 3px 12px 11px;
+}
+
+.doctor-message-thread>.doctor-message-empty {
+  align-self: stretch;
+}
