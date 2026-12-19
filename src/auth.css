@@ -88,7 +88,11 @@ body.auth-body {
   right: 5%;
   width: 42%;
   color: #10191a;
-  transform: translateX(15px);
+  transform: translateX(25px);
+}
+
+.auth-signup .auth-message {
+  transform: translateX(40px);
 }
 
 .auth-quote-mark {

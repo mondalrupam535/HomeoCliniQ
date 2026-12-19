@@ -160,7 +160,7 @@ export default function AuthPage({ mode, initialRole, locale }) {
     }
   }
 
-  return <LocalizedTree locale={locale}><main className="auth-page">
+  return <LocalizedTree locale={locale}><main className={`auth-page${isSignup ? ' auth-signup' : ''}`}>
     <div className="auth-shell">
       <aside className="auth-visual">
         <img className="auth-tile" src="/tile-reference.png" alt="" aria-hidden="true" />
