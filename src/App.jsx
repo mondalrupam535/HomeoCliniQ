@@ -173,6 +173,10 @@ export default function App() {
             <source src="/photos/user-guide-step-3-summary.mp4" type="video/mp4" />
             Your browser does not support video playback.
           </video>}
+          {guideStep === 3 && <video autoPlay loop muted playsInline preload="metadata" aria-label="Demonstration of saving a patient case summary">
+            <source src="/photos/gemini-generated-user-guide-summary.mp4" type="video/mp4" />
+            Your browser does not support video playback.
+          </video>}
         </div>
         <div className="about-copy">
           {label(0)}
