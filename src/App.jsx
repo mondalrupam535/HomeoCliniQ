@@ -165,6 +165,10 @@ export default function App() {
             <source src="/photos/gemini-generated-user-guide.mp4" type="video/mp4" />
             Your browser does not support video playback.
           </video>}
+          {guideStep === 0 && <video autoPlay loop muted playsInline preload="metadata" aria-label="Demonstration of telling the chatbot what is troubling you">
+            <source src="/photos/gemini-generated-user-guide-summary.mp4" type="video/mp4" />
+            Your browser does not support video playback.
+          </video>}
           {guideStep === 1 && <video autoPlay loop muted playsInline preload="metadata" aria-label="Demonstration of sharing photos and medical records">
             <source src="/photos/user-guide-step-2-upload.mp4" type="video/mp4" />
             Your browser does not support video playback.
