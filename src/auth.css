@@ -79,7 +79,7 @@ body.auth-body {
   max-width: none;
   object-fit: contain;
   object-position: bottom;
-  transform: translateX(15px);
+  transform: translateX(25px);
 }
 
 .auth-message {
