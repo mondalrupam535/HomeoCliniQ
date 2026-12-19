@@ -240,7 +240,7 @@ export default function App() {
           {i === 1 && <Img id={P.jars} w={700} c="bg on" />}
           <div className="stars" aria-label="5 out of 5">★★★★★</div>
           <blockquote>{r}</blockquote>
-          <figcaption>{t.roles[i]}<em>{t.sample}</em></figcaption>
+          <figcaption>{t.roles[i]}</figcaption>
         </figure>)}</div>
       </section>
 
