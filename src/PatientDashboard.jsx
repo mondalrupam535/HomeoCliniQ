@@ -1827,49 +1827,6 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
       </div>
     </main>
 
-    <aside className="dash-context">
-      <div className="dash-context-top">
-        <span>MY CARE</span>
-        <div className="dash-notification-anchor">
-          <button className="dash-icon-button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded={notificationAnchor === 'context'} aria-controls={notificationAnchor === 'context' ? 'patient-notifications' : undefined} onClick={() => setNotificationAnchor(current => current === 'context' ? '' : 'context')}><Icon name="bell" size={17} /></button>
-          {notificationAnchor === 'context' && notificationPopover}
-        </div>
-      </div>
-      {connectedDoctor && <button className="dash-connected-doctor-link" onClick={() => setActiveView('doctor')}>
-        <span className="dash-eyebrow">MY DOCTOR</span>
-        <strong>{connectedDoctor.display_name}</strong>
-        <small>{connectedDoctor.clinic_name}</small>
-      </button>}
-      <div className="dash-next-card dash-scroll-reveal">
-        <div className="dash-card-heading"><span className="dash-mini-icon"><Icon name="calendar" size={16} /></span><span><strong>Appointments</strong><small>Upcoming</small></span></div>
-        {upcomingAppointments.length > 0 ? (
-          <>
-            <p className="dash-muted-copy" data-preserve-text>
-              {formatDateTime(upcomingAppointments[0].scheduled_at, locale)}
-              {' · '}
-              {getAppointmentTypeLabel(upcomingAppointments[0].visit_type)}
-            </p>
-            {upcomingAppointments.length > 1 && (
-              <p className="dash-appointment-state" data-preserve-text>
-                +{upcomingAppointments.length - 1} more upcoming {upcomingAppointments.length === 2 ? 'appointment' : 'appointments'}
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="dash-muted-copy">
-            {notificationLoading ? 'Checking for appointments…' : 'No appointments scheduled.'}
-          </p>
-        )}
-      </div>
-      <div className="dash-progress-card dash-scroll-reveal">
-        <p className="dash-eyebrow">RECENT CASE</p><div className="dash-progress-head"><strong>{latestConversation?.title || 'No conversations yet'}</strong><span>{latestConversation ? getConversationState(latestConversation.status) : 'Ready'}</span></div>
-        <div className="dash-progress-track"><i /></div><p className="dash-muted-copy">{latestConversation?.summary || 'Your saved interview summary will appear here when the clinical interview is complete.'}</p>
-        <button onClick={() => setActiveView('history')}>View case history <Icon name="arrow" size={15} /></button>
-      </div>
-      <div className="dash-context-photo dash-scroll-reveal"><img src={clinicImage} alt="" /><span>Care starts with a conversation.</span></div>
-      <p className="dash-photo-credit">Sample imagery · Unsplash</p>
-    </aside>
-
     {selectedUpload && <div className="dash-modal-backdrop" role="presentation" onClick={closeGalleryPreview}>
       <div className="dash-upload-modal" role="dialog" aria-modal="true" aria-labelledby="dash-modal-title" onClick={event => event.stopPropagation()}>
         <button className="dash-modal-close" onClick={closeGalleryPreview} aria-label="Close preview"><Icon name="close" /></button>

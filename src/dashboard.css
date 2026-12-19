@@ -11,7 +11,7 @@ body.dashboard-body {
   --dash-teal: #378f91;
   --dash-soft: #eaf4f2;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 286px;
+  grid-template-columns: 248px minmax(0, 1fr);
   min-height: 100vh;
   background:
     radial-gradient(ellipse at 68% 0%, #dff2ee 0, transparent 34%),
