@@ -115,6 +115,7 @@ footer h2{color:#fff}footer a{display:block;margin-bottom:8px}address{font-style
 .developer-contact{margin:-12px 0 14px;color:#ffffffcc;font-size:.9rem}
 form{display:flex;background:#ffffff22;border-radius:99px;padding:5px;max-width:380px}
 input{flex:1;min-width:0;background:none;border:0;color:#fff;padding:0 14px}input::placeholder{color:#ffffffaa}
+footer input:focus-visible{outline:none}
 form button{border:0;border-radius:99px;padding:8px 18px;background:#fff;color:var(--deep)}
 .reveal>*{opacity:0;transform:translateY(50px);transition:opacity .9s,transform .9s}
 .reveal.in>*{opacity:1;transform:none}
