@@ -3908,6 +3908,13 @@ button.doctor-overview-case:hover {
   color: #98aaa7;
 }
 
+.doctor-case-list-item>.doctor-patient-avatar {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: center;
+}
+
 .doctor-overview-completed-case {
   grid-template-columns: 36px minmax(0, 1fr) auto;
   width: 100%;
@@ -3930,4 +3937,11 @@ button.doctor-overview-case:hover {
   grid-column: 3;
   grid-row: 1 / span 2;
   color: #98aaa7;
+}
+
+.doctor-overview-completed-case>.doctor-patient-avatar {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: center;
 }
