@@ -30,7 +30,7 @@ nav{justify-content:space-between}
 .brand{font-size:1.25rem;font-weight:600}
 .brand-q{color:#6df0c4;text-shadow:0 0 12px #6df0c455}
 .logo-mark{position:relative;display:block;width:42px;height:42px;flex:none;overflow:hidden;border-radius:12px}
-.logo-mark img{position:absolute;top:-12px;left:50%;width:100px;max-width:none;height:auto;transform:translateX(-50%);mix-blend-mode:lighten}
+.logo-mark img{display:block;width:100%;height:100%;object-fit:cover}
 .links{display:flex;gap:26px;font-size:.92rem}
 select{border:0;border-radius:99px;padding:8px 12px;color:var(--deep);background:#fff}
 .intro{margin-top:5vh;max-width:620px}
