@@ -15,8 +15,6 @@ body.onboarding-body{padding:0}
 .onboarding-note{display:flex;align-items:flex-start;gap:12px;margin-top:38px;padding:16px;border:1px solid #ffffff3b;border-radius:16px;background:#ffffff13}
 .onboarding-note>span{display:grid;place-items:center;flex:none;width:23px;height:23px;border-radius:50%;background:#a6e9dc;color:#1d6277;font-size:.82rem;font-weight:700}
 .onboarding-note p{font-size:.86rem;line-height:1.55;color:#e0f0f0}
-.onboarding-photo-credit{position:absolute;right:16px;bottom:12px;color:#ffffffc9;font-size:.68rem}
-.onboarding-photo-credit:hover{color:#fff;text-decoration:underline}
 .onboarding-form-panel{align-self:center;padding:clamp(32px,5vw,64px)}
 .onboarding-form-heading{margin-bottom:28px}
 .onboarding-step-label{margin-bottom:10px;color:var(--teal)}

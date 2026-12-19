@@ -242,7 +242,6 @@ export default function OnboardingPage({ initialRole, locale, onLocaleChange }) 
             ? 'You can review these details before they are shared with patients.'
             : 'Only share health details that are relevant to your care. You can leave optional fields blank.'}</p>
         </div>
-        <a className="onboarding-photo-credit" href="https://unsplash.com/photos/doctor-writing-notes-while-patient-sits-opposite-XjpH81N6rDc" target="_blank" rel="noreferrer">Photo by Vitaly Gariev / Unsplash</a>
       </aside>
 
       <section className="onboarding-form-panel">
