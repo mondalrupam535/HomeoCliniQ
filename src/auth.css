@@ -84,9 +84,9 @@ body.auth-body {
 
 .auth-message {
   position: absolute;
-  top: 31%;
-  right: 6%;
-  width: 38%;
+  top: 9%;
+  right: 5%;
+  width: 42%;
   color: #10191a;
 }
 
@@ -103,7 +103,7 @@ body.auth-body {
   margin: 0;
   color: #10191a;
   font-family: Impact, "Arial Narrow", sans-serif;
-  font-size: clamp(1.9rem, 3.2vw, 2.8rem);
+  font-size: clamp(1.55rem, 2.7vw, 2.35rem);
   font-stretch: condensed;
   font-weight: 500;
   line-height: 1.18;
@@ -355,8 +355,14 @@ body.auth-body {
     grid-template-columns: 42% 58%;
   }
 
+  .auth-message {
+    top: 7%;
+    right: 4%;
+    width: 44%;
+  }
+
   .auth-message h2 {
-    font-size: 2rem;
+    font-size: 1.75rem;
   }
 }
 
@@ -384,11 +390,13 @@ body.auth-body {
   }
 
   .auth-message {
-    top: 18%;
+    top: 12%;
+    right: 4%;
+    width: 42%;
   }
 
   .auth-message h2 {
-    font-size: 1.35rem;
+    font-size: 1.1rem;
   }
 
   .auth-panel {
