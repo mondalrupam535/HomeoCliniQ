@@ -3083,17 +3083,27 @@ button.doctor-overview-case:hover {
   gap: 10px;
   max-height: 260px;
   overflow-y: auto;
-  padding: 2px 1px;
+  padding: 14px;
+  border: 1px solid #e5eeea;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f8fbfa 0%, #fff 100%);
+  box-shadow: 0 12px 30px rgba(43, 104, 99, .10);
 }
 
 .doctor-message {
   max-width: 94%;
+  justify-self: start;
+  overflow: hidden;
+  border: 1px solid #e3ece8;
+  border-radius: 13px 13px 13px 4px;
+  background: #fff;
+  box-shadow: 0 6px 16px rgba(43, 104, 99, .10);
 }
 
 .doctor-message>div {
   display: grid;
   gap: 5px;
-  padding: 9px 11px;
+  padding: 9px 12px 4px;
 }
 
 .doctor-message>div strong {
@@ -3108,7 +3118,15 @@ button.doctor-overview-case:hover {
 
 .doctor-message p {
   margin: 0;
+  padding: 4px 12px 11px;
   white-space: pre-wrap;
+}
+
+.doctor-message.from-doctor {
+  justify-self: end;
+  border-color: #d4e7e2;
+  border-radius: 13px 13px 4px 13px;
+  background: #edf7f4;
 }
 
 .doctor-message-empty {
@@ -3677,16 +3695,20 @@ button.doctor-overview-case:hover {
 }
 
 .doctor-case-summary-sections {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
+  justify-items: start;
   gap: 10px;
 }
 
 .doctor-case-summary-section {
+  width: 100%;
+  box-sizing: border-box;
   padding: 12px 13px;
   border: 1px solid #e5eeea;
   border-radius: 10px;
   background: #f8fbfa;
   box-shadow: 0 3px 10px rgba(43, 104, 99, .035);
+  text-align: left;
 }
 
 .doctor-case-summary-section h4 {
@@ -3748,6 +3770,7 @@ button.doctor-overview-case:hover {
 @media (max-width: 760px) {
   .doctor-case-summary-sections {
     grid-template-columns: 1fr;
+    justify-items: start;
   }
 
   .doctor-case-summary {
