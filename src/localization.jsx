@@ -4,7 +4,7 @@ import './localization.css'
 
 const translatedAttributes = ['aria-label', 'placeholder', 'title']
 const cachePrefix = 'homeocliniq-ui-translations-v1:'
-const requestBatchLimit = 16
+const translationConcurrency = 4
 const modelLanguageCodes = {
   as: 'asm_Beng',
   bn: 'ben_Beng',
@@ -182,36 +182,31 @@ export function LocalizedTree({ locale, children }) {
 
     missing.forEach(phrase => pending.add(phrase))
     setTranslationProgress(1)
-    setTranslationEstimateMs(Math.max(3000, Math.ceil(pending.size / requestBatchLimit) * 2500))
+    setTranslationEstimateMs(Math.max(3000, Math.ceil(pending.size / translationConcurrency) * 2500))
     setIsTranslating(true)
     const translateMissing = async () => {
       try {
         let updatedTranslations = savedTranslations
-        for (let start = 0; start < missing.length; start += requestBatchLimit) {
-          const batch = missing.slice(start, start + requestBatchLimit)
-          const response = await fetch('/api/translation/translate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target_language: targetLanguage, texts: batch })
-          })
-          if (!response.ok) {
-            const error = await response.json().catch(() => ({}))
-            throw new Error(error.error || `Local translation returned HTTP ${response.status}.`)
-          }
+        for (let start = 0; start < missing.length; start += translationConcurrency) {
+          const batch = missing.slice(start, start + translationConcurrency)
+          const translatedEntries = await Promise.all(batch.map(async phrase => {
+            const response = await fetch('/api/translation/translate', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ target_language: targetLanguage, text: phrase })
+            })
+            if (!response.ok) {
+              const error = await response.json().catch(() => ({}))
+              throw new Error(error.error || `Hosted translation returned HTTP ${response.status}.`)
+            }
 
-          const result = await response.json()
-          if (
-            result.target_language !== targetLanguage ||
-            !Array.isArray(result.translations) ||
-            result.translations.length !== batch.length ||
-            result.translations.some(translation => typeof translation !== 'string' || !translation.trim())
-          ) {
-            throw new Error('The local translation API returned an invalid response.')
-          }
-
-          const translated = Object.fromEntries(
-            batch.map((phrase, index) => [phrase, result.translations[index].trim()])
-          )
+            const result = await response.json()
+            if (typeof result.translation !== 'string' || !result.translation.trim()) {
+              throw new Error('The hosted translation API returned an invalid response.')
+            }
+            return [phrase, result.translation.trim()]
+          }))
+          const translated = Object.fromEntries(translatedEntries)
           updatedTranslations = { ...readCache(locale), ...updatedTranslations, ...translated }
           writeCache(locale, updatedTranslations)
           if (mountedRef.current && localeRef.current === locale) {
@@ -220,7 +215,7 @@ export function LocalizedTree({ locale, children }) {
         }
       } catch (error) {
         if (mountedRef.current && localeRef.current === locale) {
-          setTranslationError(`Local translation is unavailable: ${error.message}`)
+          setTranslationError(`Translation is unavailable: ${error.message}`)
         }
       } finally {
         missing.forEach(phrase => pending.delete(phrase))

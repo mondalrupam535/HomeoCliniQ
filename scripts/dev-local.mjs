@@ -5,35 +5,21 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const indicTransRoot = process.env.INDICTRANS_ROOT
-  || join(homedir(), 'Desktop', 'text-conversion', 'IndicTrans2')
-const python = process.env.INDICTRANS_PYTHON || (process.platform === 'win32'
-  ? join(indicTransRoot, 'huggingface_interface', '.venv', 'Scripts', 'python.exe')
-  : join(indicTransRoot, 'huggingface_interface', '.venv', 'bin', 'python'))
 const clinicalApiRoot = resolve(process.env.CLINICAL_API_ROOT
   || join(homedir(), 'Desktop', 'proj - Copy - Copy'))
 const clinicalApiPython = process.env.CLINICAL_API_PYTHON || (process.platform === 'win32'
   ? join(clinicalApiRoot, '.venv', 'Scripts', 'python.exe')
   : join(clinicalApiRoot, '.venv', 'bin', 'python'))
-const translationApiScript = join(projectRoot, 'server', 'translation_api.py')
 const clinicalApiScript = join(clinicalApiRoot, 'clinical_api.py')
 const viteScript = join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js')
 
-if (!existsSync(python)) {
-  throw new Error(`Python environment not found at ${python}. Set INDICTRANS_PYTHON to the local IndicTrans2 Python executable.`)
-}
 if (!existsSync(clinicalApiPython)) {
   throw new Error(`Clinical API Python environment not found at ${clinicalApiPython}. Set CLINICAL_API_PYTHON or CLINICAL_API_ROOT to its local environment.`)
 }
-if (!existsSync(translationApiScript) || !existsSync(clinicalApiScript) || !existsSync(viteScript)) {
+if (!existsSync(clinicalApiScript) || !existsSync(viteScript)) {
   throw new Error('A local API entry point or Vite entry point is missing. Check the configured API directories and project dependencies.')
 }
 
-const translationApi = spawn(python, [translationApiScript], {
-  cwd: projectRoot,
-  env: { ...process.env, INDICTRANS_ROOT: indicTransRoot },
-  stdio: 'inherit'
-})
 let clinicalApi = null
 let vite = null
 let stopping = false
@@ -55,15 +41,12 @@ function monitorChild(child, name) {
 function stopChildren() {
   if (stopping) return
   stopping = true
-  translationApi.kill()
   clinicalApi?.kill()
   vite?.kill()
 }
 
 process.on('SIGINT', stopChildren)
 process.on('SIGTERM', stopChildren)
-
-monitorChild(translationApi, 'The local translation API')
 
 async function clinicalApiIsHealthy() {
   try {
