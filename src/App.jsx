@@ -85,7 +85,6 @@ export default function App() {
   const [slide, setSlide] = useState(0)
   const [val, setVal] = useState(1)
   const [guideStep, setGuideStep] = useState(-1)
-  const [note, setNote] = useState(false)
   const t = text.en
   const x = more.en
   const ids = ['about', 'why', 'reviews', 'contact']
@@ -252,8 +251,13 @@ export default function App() {
         <form onSubmit={e => {
           e.preventDefault()
           const message = new FormData(e.currentTarget).get('message')
-          window.location.href = `mailto:mondalrupam535@gmail.com?subject=${encodeURIComponent('HomeoCliniQ developer message')}&body=${encodeURIComponent(String(message || '').trim())}`
+          const gmailComposeUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent('mondalrupam535@gmail.com')}&su=${encodeURIComponent('HomeoCliniQ developer message')}&body=${encodeURIComponent(String(message || '').trim())}`
+          const composeWindow = window.open(gmailComposeUrl, '_blank', 'noopener,noreferrer')
+          if (!composeWindow) {
+            window.location.href = `mailto:mondalrupam535@gmail.com?subject=${encodeURIComponent('HomeoCliniQ developer message')}&body=${encodeURIComponent(String(message || '').trim())}`
+          }
         }}><input name="message" required placeholder="Your message" aria-label="Your message" /><button>Send</button></form>
+        <p className="developer-email-fallback">Or email <a href="mailto:mondalrupam535@gmail.com">mondalrupam535@gmail.com</a></p>
       </div>
       <div>{ids.map((id, i) => <a key={id} href={'#' + id}>{t.nav[i]}</a>)}<a href="/privacy">Privacy Policy</a></div>
       <div><a href="/login?role=patient">{t.patient}</a><a href="/login?role=doctor">{t.doctor}</a></div>

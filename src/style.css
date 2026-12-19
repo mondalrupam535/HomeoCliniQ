@@ -113,6 +113,8 @@ article .ph{height:240px;margin-bottom:16px}article:hover img{transform:scale(1.
 footer{background:var(--deep);color:#fff;border-radius:18px;padding:56px 4vw;display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:28px}
 footer h2{color:#fff}footer a{display:block;margin-bottom:8px}address{font-style:normal}
 .developer-contact{margin:-12px 0 14px;color:#ffffffcc;font-size:.9rem}
+.developer-email-fallback{margin-top:10px;color:#ffffffcc;font-size:.78rem}
+.developer-email-fallback a{text-decoration:underline}
 form{display:flex;background:#ffffff22;border-radius:99px;padding:5px;max-width:380px}
 input{flex:1;min-width:0;background:none;border:0;color:#fff;padding:0 14px}input::placeholder{color:#ffffffaa}
 footer input:focus-visible{outline:none}
