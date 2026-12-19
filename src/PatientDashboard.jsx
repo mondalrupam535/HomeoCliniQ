@@ -1008,9 +1008,16 @@ export default function PatientDashboard({ locale = 'en', onLocaleChange, previe
           .catch(error => console.warn('Could not close the unused clinical interview session.', error))
         return
       }
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+      const sessionUserId = sessionData?.session?.user?.id
+      if (sessionError || !sessionUserId) {
+        void fetchClinicalApi(`/api/v1/sessions/${encodeURIComponent(result.session_id)}`, { method: 'DELETE' })
+          .catch(error => console.warn('Could not close the unsaved clinical interview session.', error))
+        throw new Error(sessionError?.message || 'Your sign-in session expired. Please sign in again.')
+      }
       const { data: conversation, error: conversationError } = await supabase.from('conversations')
         .insert({
-          user_id: authUser.id,
+          user_id: sessionUserId,
           clinical_session_id: result.session_id,
           title: 'New consultation',
           status: getConversationStatus(result.status)
